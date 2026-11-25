@@ -171,6 +171,9 @@ type AdvisoryNextStep struct {
 
 // GetAssetInfoService returns information about the assets available for
 // trading and funding, keyed by Kraken asset name (e.g. "XXBT", "ZUSD").
+// Since 2026-11-24, tokenized-asset SPV entries (e.g. "AAPLSPV") use SPV names
+// in AltName rather than the rebased "x" names (e.g. "AAPLx"); rebased "x"
+// entries are unchanged.
 type GetAssetInfoService struct {
 	c      *Client
 	params map[string]string
@@ -228,7 +231,10 @@ const (
 )
 
 // GetTradableAssetPairsService returns tradable asset pair info, keyed by
-// Kraken pair name (e.g. "XXBTZUSD").
+// Kraken pair name (e.g. "XXBTZUSD"). Since 2026-11-24, tokenized-asset SPV
+// pair entries (e.g. "AAPLSPVUSD") use SPV names in AltName ("AAPLSPVUSD"),
+// WSName ("AAPLSPV/USD") and Base ("AAPLSPV") rather than the rebased "x"
+// names; rebased "x" entries are unchanged.
 type GetTradableAssetPairsService struct {
 	c      *Client
 	params map[string]string
