@@ -1,6 +1,7 @@
 package kraken
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/UnipayFI/go-kraken/internal/apitest"
@@ -51,6 +52,25 @@ func TestMarketData(t *testing.T) {
 			t.Error("Assets returned no assets")
 		}
 	}
+	{
+		// include_spv=false on tokenized_asset full listing omits SPV entries (2026-11-26).
+		params := map[string]string{"aclass": "tokenized_asset", "include_spv": "false"}
+		raw := apitest.FetchRawGet(t, c, ctx, "/0/public/Assets", params)
+		resp, err := c.NewGetAssetInfoService().SetAssetClass("tokenized_asset").SetIncludeSPV(false).Do(ctx)
+		if err != nil {
+			t.Fatalf("Assets(tokenized_asset, include_spv=false): %v", err)
+		}
+		apitest.AssertCovers(t, "Assets(tokenized_asset)", raw, resp)
+		if len(resp) == 0 {
+			t.Error("Assets(tokenized_asset, include_spv=false) returned no assets")
+		}
+		for k := range resp {
+			if strings.HasSuffix(k, "SPV") {
+				t.Errorf("Assets(include_spv=false) unexpectedly returned SPV asset %q", k)
+				break
+			}
+		}
+	}
 
 	// 4. Get Tradable Asset Pairs (all pairs, to surface optional fields).
 	{
@@ -62,6 +82,25 @@ func TestMarketData(t *testing.T) {
 		apitest.AssertCovers(t, "AssetPairs", raw, resp)
 		if p, ok := resp["XXBTZUSD"]; !ok || p.AltName != "XBTUSD" {
 			t.Errorf("AssetPairs missing/incorrect XXBTZUSD: %+v", p)
+		}
+	}
+	{
+		// include_spv=false on tokenized_asset full listing omits SPV pair entries (2026-11-26).
+		params := map[string]string{"aclass_base": "tokenized_asset", "include_spv": "false"}
+		raw := apitest.FetchRawGet(t, c, ctx, "/0/public/AssetPairs", params)
+		resp, err := c.NewGetTradableAssetPairsService().SetAssetClassBase("tokenized_asset").SetIncludeSPV(false).Do(ctx)
+		if err != nil {
+			t.Fatalf("AssetPairs(tokenized_asset, include_spv=false): %v", err)
+		}
+		apitest.AssertCovers(t, "AssetPairs(tokenized_asset)", raw, resp)
+		if len(resp) == 0 {
+			t.Error("AssetPairs(tokenized_asset, include_spv=false) returned no pairs")
+		}
+		for k, p := range resp {
+			if strings.HasSuffix(p.Base, "SPV") {
+				t.Errorf("AssetPairs(include_spv=false) unexpectedly returned SPV pair %q (base=%q)", k, p.Base)
+				break
+			}
 		}
 	}
 

@@ -195,6 +195,15 @@ func (s *GetAssetInfoService) SetAssetClass(aclass string) *GetAssetInfoService 
 	return s
 }
 
+// SetIncludeSPV controls whether tokenized-asset SPV entries (e.g. "AAPLSPV")
+// are included in full listings (default true). Pass false to leave them out
+// while still returning rebased "x" entries (e.g. "AAPLx"). Ignored when
+// filtering with SetAsset.
+func (s *GetAssetInfoService) SetIncludeSPV(include bool) *GetAssetInfoService {
+	s.params["include_spv"] = formatBool(include)
+	return s
+}
+
 func (s *GetAssetInfoService) Do(ctx context.Context) (map[string]Asset, error) {
 	resp, err := request.Do[map[string]Asset](request.Get(ctx, s.c, "/0/public/Assets", s.params))
 	if err != nil {
@@ -205,13 +214,15 @@ func (s *GetAssetInfoService) Do(ctx context.Context) (map[string]Asset, error) 
 
 // Asset describes one tradable/fundable asset.
 type Asset struct {
-	AssetClass      string          `json:"aclass"`           // asset class, usually "currency"
-	AltName         string          `json:"altname"`          // alternate (common) name, e.g. "XBT"
-	Decimals        int             `json:"decimals"`         // scaling decimal places for record keeping
-	DisplayDecimals int             `json:"display_decimals"` // scaling decimal places for display
-	CollateralValue decimal.Decimal `json:"collateral_value"` // valuation as margin collateral (if applicable)
-	MarginRate      decimal.Decimal `json:"margin_rate"`      // margin rate (if applicable)
-	Status          string          `json:"status"`           // asset status: enabled, deposit_only, withdrawal_only, funding_temporarily_disabled
+	AssetClass                   string          `json:"aclass"`                           // asset class, usually "currency"
+	AltName                      string          `json:"altname"`                          // alternate (common) name, e.g. "XBT"
+	Decimals                     int             `json:"decimals"`                         // scaling decimal places for record keeping
+	DisplayDecimals              int             `json:"display_decimals"`                 // scaling decimal places for display
+	CollateralValue              decimal.Decimal `json:"collateral_value"`                 // valuation as margin collateral (if applicable)
+	MarginRate                   decimal.Decimal `json:"margin_rate"`                      // margin rate (if applicable)
+	MaxCollateralBalanceUSDValue decimal.Decimal `json:"max_collateral_balance_usd_value"` // maximum USD value eligible as margin collateral (if applicable)
+	TokenMultiplier              decimal.Decimal `json:"token_multiplier"`                 // rebase multiplier for tokenized assets (if applicable)
+	Status                       string          `json:"status"`                           // asset status: enabled, deposit_only, withdrawal_only, funding_temporarily_disabled
 }
 
 // ===========================================================================
@@ -250,6 +261,13 @@ func (s *GetTradableAssetPairsService) SetPair(pairs ...string) *GetTradableAsse
 	return s
 }
 
+// SetAssetClassBase filters by base asset class (default "currency"; use
+// "tokenized_asset" for xStocks).
+func (s *GetTradableAssetPairsService) SetAssetClassBase(aclass string) *GetTradableAssetPairsService {
+	s.params["aclass_base"] = aclass
+	return s
+}
+
 // SetInfo selects the field subset to return (default AssetPairsInfoAll).
 func (s *GetTradableAssetPairsService) SetInfo(info AssetPairsInfo) *GetTradableAssetPairsService {
 	s.params["info"] = string(info)
@@ -260,6 +278,15 @@ func (s *GetTradableAssetPairsService) SetInfo(info AssetPairsInfo) *GetTradable
 // (optionally region-suffixed) country code.
 func (s *GetTradableAssetPairsService) SetCountryCode(code string) *GetTradableAssetPairsService {
 	s.params["country_code"] = code
+	return s
+}
+
+// SetIncludeSPV controls whether tokenized-asset SPV pair entries (e.g.
+// "AAPLSPVUSD") are included in full listings (default true). Pass false to
+// leave them out while still returning rebased "x" entries (e.g. "AAPLxUSD").
+// Ignored when filtering with SetPair.
+func (s *GetTradableAssetPairsService) SetIncludeSPV(include bool) *GetTradableAssetPairsService {
+	s.params["include_spv"] = formatBool(include)
 	return s
 }
 
