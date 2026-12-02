@@ -336,7 +336,11 @@ func (s *GetClosedOrdersService) SetCloseTime(closeTime string) *GetClosedOrders
 	return s
 }
 
-// SetWithoutCount skips the total-count calculation to improve speed.
+// SetWithoutCount skips returning a count; when true, Count is returned as 0
+// (as it is with SetWithCursor(true)).
+//
+// DEPRECATED since 2026-11-27: ClosedOrders no longer computes a total count,
+// so without_count no longer makes requests faster.
 func (s *GetClosedOrdersService) SetWithoutCount(withoutCount bool) *GetClosedOrdersService {
 	s.params["without_count"] = formatBool(withoutCount)
 	return s
@@ -367,10 +371,15 @@ func (s *GetClosedOrdersService) Do(ctx context.Context) (*ClosedOrdersResult, e
 	return request.Do[ClosedOrdersResult](request.Post(ctx, s.c, "/0/private/ClosedOrders", s.params).WithSign())
 }
 
-// ClosedOrdersResult holds the closed-orders map plus the total count.
+// ClosedOrdersResult holds a page of closed orders. Count is not the total
+// number of matching orders (since 2026-11-27): on a short page (< 50 orders)
+// it is ofs + len(Closed); on a full page it is 250000 (or ofs + len(Closed) +
+// 1 once that sum reaches 250000); and it is 0 with without_count or
+// with_cursor. Use cursor pagination (SetWithCursor(true)) or, with offset
+// pagination, stop at the first short or empty page.
 type ClosedOrdersResult struct {
 	Closed map[string]OrderInfo `json:"closed"`
-	Count  int                  `json:"count"`  // 0 with without_count or with_cursor
+	Count  int                  `json:"count"`  // not a total; 0 with without_count or with_cursor
 	Cursor PageCursor           `json:"cursor"` // next page (with_cursor only)
 }
 
@@ -555,7 +564,11 @@ func (s *GetTradesHistoryService) SetOffset(ofs int) *GetTradesHistoryService {
 	return s
 }
 
-// SetWithoutCount skips the count calculation to improve speed.
+// SetWithoutCount skips returning a count; when true, Count is returned as 0
+// (as it is with SetWithCursor(true)).
+//
+// DEPRECATED since 2026-11-27: TradesHistory no longer computes a total count,
+// so without_count no longer makes requests faster.
 func (s *GetTradesHistoryService) SetWithoutCount(withoutCount bool) *GetTradesHistoryService {
 	s.params["without_count"] = formatBool(withoutCount)
 	return s
@@ -617,10 +630,15 @@ func (s *GetTradesHistoryService) Do(ctx context.Context) (*TradesHistoryResult,
 	return request.Do[TradesHistoryResult](request.Post(ctx, s.c, "/0/private/TradesHistory", s.params).WithSign())
 }
 
-// TradesHistoryResult holds the trades map plus the total count.
+// TradesHistoryResult holds a page of trades. Count is not the total number of
+// matching trades (since 2026-11-27): on a short page (< limit) it is
+// ofs + len(Trades); on a full page it is 150000 (or ofs + len(Trades) + 1
+// once that sum reaches 150000); and it is 0 with without_count or with_cursor.
+// Use cursor pagination (SetWithCursor(true)) or, with offset pagination, stop
+// at the first short or empty page.
 type TradesHistoryResult struct {
 	Trades map[string]TradeHistoryEntry `json:"trades"`
-	Count  int                          `json:"count"`  // 0 with without_count or with_cursor
+	Count  int                          `json:"count"`  // not a total; 0 with without_count or with_cursor
 	Cursor PageCursor                   `json:"cursor"` // next page (with_cursor only)
 }
 
@@ -829,7 +847,11 @@ func (s *GetLedgersService) SetOffset(ofs int) *GetLedgersService {
 	return s
 }
 
-// SetWithoutCount skips the count calculation to improve speed.
+// SetWithoutCount skips returning a count; when true, count is returned as
+// null (decoded as 0), as it is with SetWithCursor(true).
+//
+// DEPRECATED since 2026-11-27: Ledgers no longer computes a total count, so
+// without_count no longer makes requests faster.
 func (s *GetLedgersService) SetWithoutCount(withoutCount bool) *GetLedgersService {
 	s.params["without_count"] = formatBool(withoutCount)
 	return s
@@ -854,10 +876,15 @@ func (s *GetLedgersService) Do(ctx context.Context) (*LedgersResult, error) {
 	return request.Do[LedgersResult](request.Post(ctx, s.c, "/0/private/Ledgers", s.params).WithSign())
 }
 
-// LedgersResult holds the ledger map plus the total count.
+// LedgersResult holds a page of ledger entries. Count is not the total number
+// of matching entries (since 2026-11-27): on a short page (< 50 entries) it is
+// ofs + len(Ledger); on a full page it is 250000 (or ofs + len(Ledger) + 1
+// once that sum reaches 250000); and it is null (decoded as 0) with
+// without_count or with_cursor. Use cursor pagination (SetWithCursor(true))
+// or, with offset pagination, stop at the first short or empty page.
 type LedgersResult struct {
 	Ledger map[string]LedgerEntry `json:"ledger"`
-	Count  int                    `json:"count"`  // 0 with without_count or with_cursor
+	Count  int                    `json:"count"`  // not a total; null (0) with without_count or with_cursor
 	Cursor PageCursor             `json:"cursor"` // next page (with_cursor only)
 }
 
