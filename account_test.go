@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/UnipayFI/go-kraken/common"
 	"github.com/UnipayFI/go-kraken/internal/apitest"
+	"github.com/shopspring/decimal"
 )
 
 // pace throttles between private calls to stay under Kraken's per-key rate
@@ -434,4 +436,78 @@ func firstBytes(b []byte, n int) []byte {
 		return b
 	}
 	return b[:n]
+}
+
+// TestTradeBalanceUnifiedDecode verifies TradeBalance decodes both unified
+// account margin fields (2026-11-30) and standard non-unified responses.
+func TestTradeBalanceUnifiedDecode(t *testing.T) {
+	unifiedRaw := []byte(`{
+		"eb": "13046.2541",
+		"tb": "13046.2541",
+		"m": "940.6739",
+		"uv": "0.0000",
+		"n": "0.0000",
+		"c": "0.0000",
+		"v": "0.0000",
+		"e": "9963.0586",
+		"mf": "9022.3847",
+		"mfo": "9022.3847",
+		"ml": "1059.14",
+		"cl": "2962.6955",
+		"upl": "-120.5000",
+		"lmr": "396.2696",
+		"lml": "2514.21",
+		"lmr_by_product": {
+			"spot_margin": "0.0000",
+			"credit_line": "296.2696",
+			"flexline": "0.0000",
+			"derivatives": "100.0000"
+		}
+	}`)
+	var tb TradeBalance
+	if err := common.JSONUnmarshal(unifiedRaw, &tb); err != nil {
+		t.Fatalf("unmarshal unified TradeBalance: %v", err)
+	}
+	apitest.AssertCovers(t, "TradeBalance(unified)", unifiedRaw, &tb)
+	if !tb.CreditLiability.Equal(decimal.RequireFromString("2962.6955")) {
+		t.Errorf("CreditLiability = %s, want 2962.6955", tb.CreditLiability)
+	}
+	if !tb.UnifiedUnrealizedPnL.Equal(decimal.RequireFromString("-120.5000")) {
+		t.Errorf("UnifiedUnrealizedPnL = %s, want -120.5000", tb.UnifiedUnrealizedPnL)
+	}
+	if !tb.LiquidationMarginRequirement.Equal(decimal.RequireFromString("396.2696")) {
+		t.Errorf("LiquidationMarginRequirement = %s, want 396.2696", tb.LiquidationMarginRequirement)
+	}
+	if !tb.LiquidationMarginLevel.Equal(decimal.RequireFromString("2514.21")) {
+		t.Errorf("LiquidationMarginLevel = %s, want 2514.21", tb.LiquidationMarginLevel)
+	}
+	if tb.LiquidationMarginByProduct == nil {
+		t.Fatal("LiquidationMarginByProduct is nil")
+	}
+	if !tb.LiquidationMarginByProduct.CreditLine.Equal(decimal.RequireFromString("296.2696")) ||
+		!tb.LiquidationMarginByProduct.Derivatives.Equal(decimal.RequireFromString("100.0000")) {
+		t.Errorf("LiquidationMarginByProduct = %+v", tb.LiquidationMarginByProduct)
+	}
+
+	stdRaw := []byte(`{
+		"eb": "1101.3425",
+		"tb": "392.2264",
+		"m": "7.0354",
+		"uv": "0.0000",
+		"n": "-10.0232",
+		"c": "21.1063",
+		"v": "31.1297",
+		"e": "382.2032",
+		"mf": "375.1678",
+		"mfo": "375.1678",
+		"ml": "5432.57"
+	}`)
+	var std TradeBalance
+	if err := common.JSONUnmarshal(stdRaw, &std); err != nil {
+		t.Fatalf("unmarshal standard TradeBalance: %v", err)
+	}
+	apitest.AssertCovers(t, "TradeBalance(standard)", stdRaw, &std)
+	if std.LiquidationMarginByProduct != nil {
+		t.Errorf("standard TradeBalance unexpectedly populated LiquidationMarginByProduct: %+v", std.LiquidationMarginByProduct)
+	}
 }

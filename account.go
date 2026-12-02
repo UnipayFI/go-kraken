@@ -112,18 +112,41 @@ func (s *GetTradeBalanceService) Do(ctx context.Context) (*TradeBalance, error) 
 }
 
 // TradeBalance summarizes collateral, margin and equity.
+//
+// For unified accounts, CreditLiability, UnifiedUnrealizedPnL,
+// LiquidationMarginRequirement, LiquidationMarginLevel (when lmr > 0) and
+// LiquidationMarginByProduct are also populated. UnrealizedNetPnL (n),
+// CostBasis (c) and FloatingValuation (v) remain spot margin only; because
+// UnifiedUnrealizedPnL (upl) already includes n, do not add n and upl when
+// reconstructing equity (e = tb - cl + upl). Monetary fields are valued in the
+// requested asset (default ZUSD), while MarginLevel (ml) and
+// LiquidationMarginLevel (lml) are computed from USD values.
 type TradeBalance struct {
-	EquivalentBalance   decimal.Decimal `json:"eb"`  // combined balance of all currencies
-	TradeBalance        decimal.Decimal `json:"tb"`  // combined balance of all equity currencies
-	MarginOpenPositions decimal.Decimal `json:"m"`   // margin amount of open positions
-	UnrealizedNetPnL    decimal.Decimal `json:"n"`   // unrealized net profit/loss of open positions
-	CostBasis           decimal.Decimal `json:"c"`   // cost basis of open positions
-	FloatingValuation   decimal.Decimal `json:"v"`   // current floating valuation of open positions
-	Equity              decimal.Decimal `json:"e"`   // trade balance + unrealized net profit/loss
-	FreeMargin          decimal.Decimal `json:"mf"`  // equity - initial margin (max margin available)
-	MarginFreeForOrders decimal.Decimal `json:"mfo"` // available margin usable for new orders
-	MarginLevel         decimal.Decimal `json:"ml"`  // (equity / initial margin) * 100, when positions open
-	UnexecutedValue     decimal.Decimal `json:"uv"`  // value of unfilled and partially filled orders
+	EquivalentBalance            decimal.Decimal             `json:"eb"`             // combined balance of all currencies
+	TradeBalance                 decimal.Decimal             `json:"tb"`             // combined balance of all equity currencies
+	MarginOpenPositions          decimal.Decimal             `json:"m"`              // margin amount of open positions
+	UnrealizedNetPnL             decimal.Decimal             `json:"n"`              // unrealized net profit/loss of open spot margin positions
+	CostBasis                    decimal.Decimal             `json:"c"`              // cost basis of open spot margin positions
+	FloatingValuation            decimal.Decimal             `json:"v"`              // current floating valuation of open spot margin positions
+	Equity                       decimal.Decimal             `json:"e"`              // tb + n (or tb - cl + upl for unified accounts)
+	FreeMargin                   decimal.Decimal             `json:"mf"`             // equity - initial margin (max margin available)
+	MarginFreeForOrders          decimal.Decimal             `json:"mfo"`            // available margin usable for new orders
+	MarginLevel                  decimal.Decimal             `json:"ml"`             // (equity / initial margin) * 100, computed from USD values
+	UnexecutedValue              decimal.Decimal             `json:"uv"`             // value of unfilled and partially filled orders
+	CreditLiability              decimal.Decimal             `json:"cl"`             // credit line and FlexLine borrowing (unified accounts only)
+	UnifiedUnrealizedPnL         decimal.Decimal             `json:"upl"`            // combined spot margin (n) and cross-margin derivatives unrealized P&L, excluding isolated derivatives (unified accounts only)
+	LiquidationMarginRequirement decimal.Decimal             `json:"lmr"`            // total liquidation margin requirement across all products (unified accounts only)
+	LiquidationMarginLevel       decimal.Decimal             `json:"lml"`            // (equity / lmr) * 100, computed from USD values (unified accounts only, omitted when lmr is zero)
+	LiquidationMarginByProduct   *LiquidationMarginByProduct `json:"lmr_by_product"` // breakdown of liquidation margin requirements by product (unified accounts only)
+}
+
+// LiquidationMarginByProduct breaks down a unified account's liquidation margin
+// requirement (TradeBalance.LiquidationMarginRequirement) by product.
+type LiquidationMarginByProduct struct {
+	SpotMargin  decimal.Decimal `json:"spot_margin"` // open leveraged spot margin positions
+	CreditLine  decimal.Decimal `json:"credit_line"` // credit line facilities
+	FlexLine    decimal.Decimal `json:"flexline"`    // FlexLine loans
+	Derivatives decimal.Decimal `json:"derivatives"` // maintenance margin for open derivatives positions
 }
 
 // ===========================================================================
