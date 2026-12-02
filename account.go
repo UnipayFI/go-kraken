@@ -16,7 +16,7 @@ import (
 // ===========================================================================
 
 // GetAccountBalanceService returns all cash balances, net of pending withdrawals,
-// keyed by Kraken asset name.
+// keyed by Kraken asset name (or display name when SetAssetVersion(1) is set).
 type GetAccountBalanceService struct {
 	c      *Client
 	params map[string]string
@@ -30,6 +30,14 @@ func (c *Client) NewGetAccountBalanceService() *GetAccountBalanceService {
 // ListWalletAccountsService). Omit to use the authenticated user's default wallet.
 func (s *GetAccountBalanceService) SetAccountID(accountID string) *GetAccountBalanceService {
 	s.params["account_id"] = accountID
+	return s
+}
+
+// SetAssetVersion selects the asset-key format: pass 1 to key balances by
+// Kraken's display names (BTC, USD) instead of internal names (XXBT, ZUSD).
+// Omit to keep the internal names.
+func (s *GetAccountBalanceService) SetAssetVersion(version int) *GetAccountBalanceService {
+	s.params["assetVersion"] = formatInt(version)
 	return s
 }
 
@@ -168,8 +176,8 @@ type OrderDescription struct {
 
 // OrderInfo is the full state of an order, shared by OpenOrders, ClosedOrders
 // and QueryOrders. Optional fields (closetm, reason, margin, trigger,
-// sender_sub_id, trades, displayvol, link_id, reduce_only, ...) appear only in
-// the relevant context.
+// sender_sub_id, trades, displayvol, link_id, reduce_only, strategy_id,
+// strategy_type, ...) appear only in the relevant context.
 type OrderInfo struct {
 	RefID                  string           `json:"refid"`                // referral order tx id that created this order (nullable)
 	UserRef                int64            `json:"userref"`              // optional client identifier (nullable)
@@ -193,6 +201,8 @@ type OrderInfo struct {
 	ExternalOrderID        string           `json:"ext_ord_id"`           // external order id
 	LinkID                 string           `json:"link_id"`              // original order id of an edited order
 	ReduceOnly             bool             `json:"reduce_only"`          // reduce-only order (only present if true)
+	StrategyID             string           `json:"strategy_id"`          // id of the strategy that placed this order (strategy orders only)
+	StrategyType           StrategyType     `json:"strategy_type"`        // type of the strategy that placed this order, e.g. twap (strategy orders only)
 	Trigger                string           `json:"trigger"`              // price signal for stop/take-profit: last or index
 	Margin                 bool             `json:"margin"`               // whether order is funded on margin
 	Misc                   string           `json:"misc"`                 // comma-delimited misc info (stopped, touched, ...)
@@ -251,6 +261,13 @@ func (s *GetOpenOrdersService) SetUserRef(userRef int) *GetOpenOrdersService {
 // SetClientOrderID filters by client order id.
 func (s *GetOpenOrdersService) SetClientOrderID(clOrdID string) *GetOpenOrdersService {
 	s.params["cl_ord_id"] = clOrdID
+	return s
+}
+
+// SetAssetClass restricts results to orders on pairs of this asset class (for
+// example "tokenized_asset").
+func (s *GetOpenOrdersService) SetAssetClass(aclass string) *GetOpenOrdersService {
+	s.params["aclass"] = aclass
 	return s
 }
 
@@ -503,7 +520,7 @@ type OrderAmend struct {
 	TriggerPrice decimal.Decimal `json:"trigger_price"`              // trigger price on trigger order types
 	Reason       string          `json:"reason"`                     // reason for this amend
 	PostOnly     bool            `json:"post_only"`                  // whether restricted from taking liquidity
-	Timestamp    time.Time       `json:"timestamp,format:unixmilli"` // amendment time (UNIX milliseconds, although the docs' examples show nanoseconds)
+	Timestamp    time.Time       `json:"timestamp,format:unixmilli"` // amendment time (UNIX milliseconds; for "original", when the order was placed)
 }
 
 // ===========================================================================
@@ -604,6 +621,9 @@ func (s *GetTradesHistoryService) SetConsolidateTaker(consolidate bool) *GetTrad
 }
 
 // SetLedgers includes related ledger ids for each trade.
+//
+// DEPRECATED since 2026-12-01: Kraken says not to rely on this parameter
+// (setting it to true also slows request performance).
 func (s *GetTradesHistoryService) SetLedgers(ledgers bool) *GetTradesHistoryService {
 	s.params["ledgers"] = formatBool(ledgers)
 	return s

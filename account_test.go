@@ -32,6 +32,16 @@ func TestAccountData(t *testing.T) {
 		apitest.AssertCovers(t, "Balance", raw, resp)
 		t.Logf("Balance: %d asset(s)", len(resp))
 		pace()
+
+		// assetVersion=1 keys balances by display names (2026-12-01).
+		raw = apitest.FetchRawPost(t, c, ctx, "/0/private/Balance", map[string]string{"assetVersion": "1"})
+		display, err := c.NewGetAccountBalanceService().SetAssetVersion(1).Do(ctx)
+		if err != nil {
+			t.Fatalf("Balance(assetVersion=1): %v", err)
+		}
+		apitest.AssertCovers(t, "Balance(assetVersion=1)", raw, display)
+		t.Logf("Balance(assetVersion=1): %d asset(s)", len(display))
+		pace()
 	}
 
 	// 2. Get Extended Balance.
@@ -78,6 +88,16 @@ func TestAccountData(t *testing.T) {
 		if len(page.Open) > 1 {
 			t.Errorf("OpenOrders(cursor): limit=1 returned %d orders", len(page.Open))
 		}
+		pace()
+
+		// aclass filter (2026-12-01).
+		params = map[string]string{"aclass": "tokenized_asset"}
+		raw = apitest.FetchRawPost(t, c, ctx, "/0/private/OpenOrders", params)
+		filtered, err := c.NewGetOpenOrdersService().SetAssetClass("tokenized_asset").Do(ctx)
+		if err != nil {
+			t.Fatalf("OpenOrders(aclass): %v", err)
+		}
+		apitest.AssertCovers(t, "OpenOrders(aclass)", raw, filtered)
 		pace()
 	}
 
@@ -509,5 +529,62 @@ func TestTradeBalanceUnifiedDecode(t *testing.T) {
 	apitest.AssertCovers(t, "TradeBalance(standard)", stdRaw, &std)
 	if std.LiquidationMarginByProduct != nil {
 		t.Errorf("standard TradeBalance unexpectedly populated LiquidationMarginByProduct: %+v", std.LiquidationMarginByProduct)
+	}
+}
+
+// TestOrderInfoStrategyDecode verifies OrderInfo covers strategy_id and
+// strategy_type (2026-12-01) and checks the Balance assetVersion and
+// OpenOrders aclass setters.
+func TestOrderInfoStrategyDecode(t *testing.T) {
+	raw := []byte(`{
+		"refid": null,
+		"userref": 0,
+		"status": "closed",
+		"opentm": 1733011200.1234,
+		"closetm": 1733011201.5678,
+		"starttm": 0,
+		"expiretm": 0,
+		"descr": {
+			"pair": "XBTUSD",
+			"type": "buy",
+			"ordertype": "limit",
+			"price": "95000.0",
+			"price2": "0",
+			"leverage": "none",
+			"order": "buy 0.01 XBTUSD @ limit 95000.0",
+			"close": ""
+		},
+		"vol": "0.01000000",
+		"vol_exec": "0.01000000",
+		"cost": "950.00000",
+		"fee": "0.95000",
+		"price": "95000.0",
+		"stopprice": "0.00000",
+		"limitprice": "0.00000",
+		"misc": "",
+		"oflags": "fciq",
+		"strategy_id": "AS1234-56789-ABCDEF",
+		"strategy_type": "twap"
+	}`)
+	var info OrderInfo
+	if err := common.JSONUnmarshal(raw, &info); err != nil {
+		t.Fatalf("unmarshal strategy OrderInfo: %v", err)
+	}
+	apitest.AssertCovers(t, "OrderInfo(strategy)", raw, &info)
+	if info.StrategyID != "AS1234-56789-ABCDEF" {
+		t.Errorf("StrategyID = %q, want AS1234-56789-ABCDEF", info.StrategyID)
+	}
+	if info.StrategyType != StrategyTypeTWAP {
+		t.Errorf("StrategyType = %q, want %q", info.StrategyType, StrategyTypeTWAP)
+	}
+
+	c := NewClient()
+	bal := c.NewGetAccountBalanceService().SetAssetVersion(1)
+	if got := bal.params["assetVersion"]; got != "1" {
+		t.Errorf("Balance assetVersion = %q, want 1", got)
+	}
+	oo := c.NewGetOpenOrdersService().SetAssetClass("tokenized_asset")
+	if got := oo.params["aclass"]; got != "tokenized_asset" {
+		t.Errorf("OpenOrders aclass = %q, want tokenized_asset", got)
 	}
 }
