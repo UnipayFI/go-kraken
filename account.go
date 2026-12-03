@@ -530,9 +530,15 @@ type OrderAmend struct {
 // TradeHistoryEntry is one trade execution, shared by TradesHistory and
 // QueryTrades. Position-close fields (cprice, ccost, ...) appear only when the
 // trade closed a margin position.
+//
+// As announced on 2026-12-03, postxid (PositionTxID) is omitted on trades that
+// do not close a position, including a position's opening trade (previously
+// returned as the placeholder "TKH2SE-M7IF5-CFI7LT"). Closing trades keep
+// postxid set to the trade ID of the position's opening trade; treat an empty
+// PositionTxID as a trade that does not close a position.
 type TradeHistoryEntry struct {
 	OrderTxID      string          `json:"ordertxid"`        // order responsible for the trade
-	PositionTxID   string          `json:"postxid"`          // position responsible for the trade
+	PositionTxID   string          `json:"postxid"`          // opening trade ID of closed position (omitted when not closing a position)
 	Pair           string          `json:"pair"`             // asset pair
 	Time           time.Time       `json:"time,format:unix"` // time of trade
 	Type           string          `json:"type"`             // buy or sell
