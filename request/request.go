@@ -28,6 +28,8 @@ type Request struct {
 	method   string
 	path     string
 	params   url.Values
+	jsonBody any
+	hasJSON  bool
 	needSign bool
 	err      error
 }
@@ -59,6 +61,16 @@ func Get(ctx context.Context, c Client, path string, params ...map[string]string
 func Post(ctx context.Context, c Client, path string, params ...map[string]string) *Request {
 	r := newRequest(ctx, c, http.MethodPost, path)
 	r.setParams(params...)
+	return r
+}
+
+// PutJSON builds a PUT request with a JSON body (marshaled via
+// common.JSONMarshal with Content-Type: application/json). A nil body is
+// encoded as an empty JSON object "{}".
+func PutJSON(ctx context.Context, c Client, path string, body any) *Request {
+	r := newRequest(ctx, c, http.MethodPut, path)
+	r.jsonBody = body
+	r.hasJSON = true
 	return r
 }
 

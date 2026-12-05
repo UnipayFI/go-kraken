@@ -108,6 +108,16 @@ func FetchRawPost(t *testing.T, c request.Client, ctx context.Context, path stri
 	return raw
 }
 
+// FetchRawPutJSON mirrors FetchRawGet for public PUT endpoints with a JSON body.
+func FetchRawPutJSON(t *testing.T, c request.Client, ctx context.Context, path string, body any) []byte {
+	t.Helper()
+	raw, err := request.DoRawResult(request.PutJSON(ctx, c, path, body))
+	if err != nil {
+		t.Fatalf("raw PUT %s: %v", path, err)
+	}
+	return raw
+}
+
 // FetchRawBareGet returns the raw body of a signed GET endpoint that answers
 // without the {error, result} envelope (e.g. /affiliate/v1/*).
 func FetchRawBareGet(t *testing.T, c request.Client, ctx context.Context, path string, params map[string]string) []byte {

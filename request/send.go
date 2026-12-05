@@ -148,12 +148,30 @@ func (r *Request) prepare() error {
 	r.r.Method = r.method
 
 	if !r.needSign {
+		if r.hasJSON {
+			var raw []byte
+			if r.jsonBody == nil {
+				raw = []byte("{}")
+			} else {
+				var err error
+				raw, err = common.JSONMarshal(r.jsonBody)
+				if err != nil {
+					return err
+				}
+			}
+			r.r.SetHeader("Content-Type", "application/json")
+			r.r.SetBody(raw)
+			return nil
+		}
 		// Public POST endpoints still carry their params as a form body.
 		if r.method == http.MethodPost && len(r.params) > 0 {
 			r.r.SetHeader("Content-Type", "application/x-www-form-urlencoded")
 			r.r.SetBody(r.params.Encode())
 		}
 		return nil
+	}
+	if r.hasJSON {
+		return errors.New("signed JSON requests are not supported")
 	}
 
 	apiKey := r.client.GetAPIKey()
