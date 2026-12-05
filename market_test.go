@@ -214,9 +214,61 @@ func TestMarketData(t *testing.T) {
 		}
 		apitest.AssertCovers(t, "MaintenanceSchedule", raw, resp)
 		for _, ev := range resp.Events {
-			if ev.EventID == 0 || ev.ExpectedStartUTC.IsZero() || ev.Phase == "" {
+			if ev.EventID == 0 || ev.ExpectedStartUTC.IsZero() || ev.Title == "" {
 				t.Errorf("MaintenanceSchedule event has zero fields: %+v", ev)
 			}
+		}
+	}
+
+	// 13. Get Instrument Definitions (PUT /0/public/InstrumentDefinitions).
+	{
+		raw := apitest.FetchRawPutJSON(t, c, ctx, "/0/public/InstrumentDefinitions", map[string]any{})
+		resp, err := c.NewGetInstrumentDefinitionsService().Do(ctx)
+		if err != nil {
+			t.Fatalf("InstrumentDefinitions: %v", err)
+		}
+		apitest.AssertCovers(t, "InstrumentDefinitions", raw, resp)
+		if len(resp.InstrumentDefinitions) == 0 {
+			t.Fatal("InstrumentDefinitions returned no instruments")
+		}
+		first := resp.InstrumentDefinitions[0]
+		if first.InstrumentID == "" || first.Symbol == "" || first.ProductType == "" || first.QuoteAsset.Symbol == "" {
+			t.Errorf("InstrumentDefinition missing required fields: %+v", first)
+		}
+		if first.ProductType == "future" && (first.Future == nil || first.Future.ContractSize.IsZero() || first.Future.TickSize.IsZero()) {
+			t.Errorf("InstrumentDefinition future block missing/zero: %+v", first.Future)
+		}
+
+		// Cursor pagination: fetch two small pages and verify they don't overlap.
+		pagedRaw := apitest.FetchRawPutJSON(t, c, ctx, "/0/public/InstrumentDefinitions", map[string]any{"limit": 2})
+		page, err := c.NewGetInstrumentDefinitionsService().SetLimit(2).Do(ctx)
+		if err != nil {
+			t.Fatalf("InstrumentDefinitions(limit=2): %v", err)
+		}
+		apitest.AssertCovers(t, "InstrumentDefinitions(paged)", pagedRaw, page)
+		if page.Cursor.Next != "" {
+			next, err := c.NewGetInstrumentDefinitionsService().SetLimit(2).SetCursor(page.Cursor.Next).Do(ctx)
+			if err != nil {
+				t.Fatalf("InstrumentDefinitions(cursor): %v", err)
+			}
+			seen := map[string]bool{}
+			for _, d := range page.InstrumentDefinitions {
+				seen[d.InstrumentID] = true
+			}
+			for _, d := range next.InstrumentDefinitions {
+				if seen[d.InstrumentID] {
+					t.Errorf("InstrumentDefinitions cursor page repeated instrument_id %q", d.InstrumentID)
+				}
+			}
+		}
+
+		// Filter by instrument_ids.
+		filtered, err := c.NewGetInstrumentDefinitionsService().SetInstrumentIDs(first.InstrumentID).Do(ctx)
+		if err != nil {
+			t.Fatalf("InstrumentDefinitions(instrument_ids=%s): %v", first.InstrumentID, err)
+		}
+		if len(filtered.InstrumentDefinitions) != 1 || filtered.InstrumentDefinitions[0].InstrumentID != first.InstrumentID {
+			t.Errorf("InstrumentDefinitions(instrument_ids=%s) = %+v", first.InstrumentID, filtered.InstrumentDefinitions)
 		}
 	}
 }

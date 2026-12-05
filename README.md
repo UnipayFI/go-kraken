@@ -173,7 +173,7 @@ for structs with `format` tags, and `log/slog`'s JSON handler logs `!ERROR:...` 
 
 | Area | File | Endpoints |
 |------|------|-----------|
-| Market data | `market.go` | Time, SystemStatus, Assets, AssetPairs, Ticker, OHLC, Depth (order book), Trades, Spread, GroupedBook, Level3 (authenticated) |
+| Market data | `market.go` | Time, SystemStatus, Assets, AssetPairs, Ticker, OHLC, Depth (order book), Trades, Spread, GroupedBook, Level3 (authenticated), MaintenanceSchedule, InstrumentDefinitions |
 | Account data | `account.go` | Balance, BalanceEx, TradeBalance, Open/Closed/Query Orders, OrderAmends, Trades History, Query Trades, Open Positions, Ledgers, Query Ledgers, Trade Volume, export reports (Add/Status/Retrieve/Remove), CreditLines, GetApiKeyInfo, ListWalletAccounts |
 | Trading | `trade.go` | AddOrder, AddOrderBatch, AmendOrder, EditOrder, CancelOrder, CancelAll, CancelAllOrdersAfter, CancelOrderBatch |
 | Algo trading | `algo.go` | AddStrategy, CancelStrategy, Open/Query/Closed Strategies (TWAP) |

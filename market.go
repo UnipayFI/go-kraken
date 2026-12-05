@@ -134,10 +134,10 @@ type MaintenanceEvent struct {
 	ExpectedStartUTC  time.Time `json:"expected_start_utc,format:RFC3339"` // maintenance window start
 	ExpectedEndUTC    time.Time `json:"expected_end_utc,format:RFC3339"`   // maintenance window end
 	TimeToStartSec    int64     `json:"time_to_start_s"`                   // time until the window starts (seconds), evaluated when the response is served; responses are cacheable, so derive live countdowns from ExpectedStartUTC instead
-	Phase             string    `json:"phase"`                             // announced | reminder_24h | approaching_30m | imminent_5m | final_warning_30s, derived from the time remaining
+	Phase             string    `json:"phase"`                             // announced | reminder_24h | approaching_30m | imminent_5m | final_warning_30s, derived from the time remaining (absent on MaintenanceSchedule events beyond the active advisory window)
 	AffectedServices  []string  `json:"affected_services"`                 // spot_ws, spot_rest, spot_fix, spot_trading, futures_ws, futures_rest, futures_fix, futures_trading, all
-	OrderSubmission   string    `json:"order_submission"`                  // allowed | discouraged | blocked
-	RecommendedAction string    `json:"recommended_action"`                // continue | reduce_activity | cancel_open_orders | stop_new_orders
+	OrderSubmission   string    `json:"order_submission"`                  // allowed | discouraged | blocked (absent on MaintenanceSchedule events beyond the active advisory window)
+	RecommendedAction string    `json:"recommended_action"`                // continue | reduce_activity | cancel_open_orders | stop_new_orders (absent on MaintenanceSchedule events beyond the active advisory window)
 	CancelBeforeUTC   time.Time `json:"cancel_before_utc,format:RFC3339"`  // ExpectedStartUTC minus 5 minutes while the event is scheduled, zero otherwise
 	SourceURL         string    `json:"source_url"`                        // status page permalink
 }
@@ -851,4 +851,100 @@ func (s *GetMaintenanceScheduleService) Do(ctx context.Context) (*MaintenanceSch
 // MaintenanceSchedule is the GET /0/public/MaintenanceSchedule payload.
 type MaintenanceSchedule struct {
 	Events []MaintenanceEvent `json:"events"` // scheduled maintenance in the next 7 days, earliest first; absent when nothing is scheduled
+}
+
+// ===========================================================================
+// 13. Get Instrument Definitions -- PUT /0/public/InstrumentDefinitions
+// ===========================================================================
+
+// GetInstrumentDefinitionsService returns static reference data for
+// instruments, one page at a time, ordered by instrument_id ascending. It
+// currently returns Kraken US Perps instruments; other instruments may be
+// added later. Rate-limited per IP (up to 10 requests in a burst, then 1/s);
+// refresh at least once a day and cache between refreshes.
+type GetInstrumentDefinitionsService struct {
+	c    *Client
+	body map[string]any
+}
+
+func (c *Client) NewGetInstrumentDefinitionsService() *GetInstrumentDefinitionsService {
+	return &GetInstrumentDefinitionsService{c: c, body: map[string]any{}}
+}
+
+// SetCursor sets the opaque token from the previous page's Cursor.Next. Omit
+// it for the first page.
+func (s *GetInstrumentDefinitionsService) SetCursor(cursor string) *GetInstrumentDefinitionsService {
+	if cursor != "" {
+		s.body["cursor"] = cursor
+	}
+	return s
+}
+
+// SetLimit sets the maximum number of instrument definitions in the page
+// (1–1000, default 500).
+func (s *GetInstrumentDefinitionsService) SetLimit(limit int) *GetInstrumentDefinitionsService {
+	s.body["limit"] = limit
+	return s
+}
+
+// SetInstrumentIDs filters results to the given matching-engine instrument IDs
+// (uint64 values as decimal strings, up to 1000 entries). Omit or pass none to
+// return all instruments. Send the same IDs on every page.
+func (s *GetInstrumentDefinitionsService) SetInstrumentIDs(ids ...string) *GetInstrumentDefinitionsService {
+	if len(ids) > 0 {
+		s.body["instrument_ids"] = ids
+	}
+	return s
+}
+
+func (s *GetInstrumentDefinitionsService) Do(ctx context.Context) (*InstrumentDefinitionsResult, error) {
+	return request.Do[InstrumentDefinitionsResult](request.PutJSON(ctx, s.c, "/0/public/InstrumentDefinitions", s.body))
+}
+
+// InstrumentDefinitionsResult is the PUT /0/public/InstrumentDefinitions payload.
+type InstrumentDefinitionsResult struct {
+	InstrumentDefinitions []InstrumentDefinition `json:"instrument_definitions"` // ordered by instrument_id ascending; a page may hold fewer than limit entries (or none) while Cursor.Next is still set
+	Cursor                PageCursor             `json:"cursor"`                 // next page token; Cursor.Next is empty when no further page exists
+}
+
+// InstrumentDefinition is the static reference data of one instrument.
+// Enumerations (ProductType, MarketSector, ListingStatus, Future.MaturityType)
+// and product-specific blocks may gain new values over time.
+type InstrumentDefinition struct {
+	InstrumentID      string                      `json:"instrument_id"`      // matching engine instrument id (uint64 as string; matches SBE instrumentId)
+	Symbol            string                      `json:"symbol"`             // instrument symbol, e.g. "TSLA-PERP"
+	Description       string                      `json:"description"`        // human-readable description, e.g. "TSLA Perp"
+	ProductType       string                      `json:"product_type"`       // spot | future | option (extensible)
+	MarketSector      string                      `json:"market_sector"`      // crypto | equity | fx | tokenized_equity (extensible)
+	ListingStatus     string                      `json:"listing_status"`     // listed | delisted (extensible; delisted instruments stay in the response)
+	QuoteAsset        InstrumentAsset             `json:"quote_asset"`        // quote asset referenced by the instrument
+	TradingParameters InstrumentTradingParameters `json:"trading_parameters"` // trading parameters common to all or most instruments
+	Future            *FutureInstrumentDefinition `json:"future"`             // contract terms when ProductType is "future"
+}
+
+// InstrumentAsset identifies an asset referenced by an InstrumentDefinition.
+type InstrumentAsset struct {
+	InstrumentID string `json:"instrument_id"` // matching engine instrument id of the asset (uint64 as string)
+	Symbol       string `json:"symbol"`        // asset symbol, e.g. "USD", "TSLA"
+}
+
+// InstrumentTradingParameters holds price and quantity decimal scales for an
+// instrument.
+type InstrumentTradingParameters struct {
+	PriceScale    int `json:"price_scale"`    // number of decimal places of prices (0–255)
+	QuantityScale int `json:"quantity_scale"` // number of decimal places of order quantities (0–255; 0 means whole units)
+}
+
+// FutureInstrumentDefinition holds the contract terms of a future instrument.
+type FutureInstrumentDefinition struct {
+	MaturityType        string           `json:"maturity_type"`         // expiry cycle, e.g. "perpetual" (extensible)
+	ContractSize        decimal.Decimal  `json:"contract_size"`         // quantity of the underlying asset one contract represents
+	UnderlyingAsset     *InstrumentAsset `json:"underlying_asset"`      // underlying asset tracked by the contract (may be absent)
+	TickSize            decimal.Decimal  `json:"tick_size"`             // minimum price increment
+	QuantityIncrement   decimal.Decimal  `json:"quantity_increment"`    // smallest valid order quantity step
+	MinimumTradableUnit decimal.Decimal  `json:"minimum_tradable_unit"` // minimum order size in contracts
+	MaximumOrderVolume  decimal.Decimal  `json:"maximum_order_volume"`  // largest quantity allowed in a single order (zero when unlimited)
+	MinimumPrice        decimal.Decimal  `json:"minimum_price"`         // lowest allowed order price (zero when unlimited)
+	MaximumPrice        decimal.Decimal  `json:"maximum_price"`         // highest allowed order price (zero when unlimited)
+	PriceVariation      decimal.Decimal  `json:"price_variation"`       // price band half-width as an absolute price offset (zero when price banding is disabled)
 }
