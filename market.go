@@ -184,6 +184,11 @@ func (c *Client) NewGetAssetInfoService() *GetAssetInfoService {
 }
 
 // SetAsset filters to specific assets (comma-separated, e.g. "XBT,ETH").
+// Since 2026-12-08, filtering by a tokenized asset's SPV name (e.g. "AAPLSPV")
+// returns the SPV entry (with AltName "AAPLSPV" and no TokenMultiplier) rather
+// than the rebased "x" entry, and passing both names (e.g. "AAPLSPV", "AAPLx")
+// returns both entries. Filter by the "x" name to get the rebased entry or
+// TokenMultiplier.
 func (s *GetAssetInfoService) SetAsset(assets ...string) *GetAssetInfoService {
 	s.params["asset"] = strings.Join(assets, ",")
 	return s
@@ -221,7 +226,7 @@ type Asset struct {
 	CollateralValue              decimal.Decimal `json:"collateral_value"`                 // valuation as margin collateral (if applicable)
 	MarginRate                   decimal.Decimal `json:"margin_rate"`                      // margin rate (if applicable)
 	MaxCollateralBalanceUSDValue decimal.Decimal `json:"max_collateral_balance_usd_value"` // maximum USD value eligible as margin collateral (if applicable)
-	TokenMultiplier              decimal.Decimal `json:"token_multiplier"`                 // rebase multiplier for tokenized assets (if applicable)
+	TokenMultiplier              decimal.Decimal `json:"token_multiplier"`                 // rebase multiplier for rebased "x" tokenized assets (absent on SPV entries)
 	Status                       string          `json:"status"`                           // asset status: enabled, deposit_only, withdrawal_only, funding_temporarily_disabled
 }
 
@@ -256,6 +261,10 @@ func (c *Client) NewGetTradableAssetPairsService() *GetTradableAssetPairsService
 }
 
 // SetPair filters to specific pairs (comma-separated, e.g. "XBTUSD,ETHUSD").
+// Since 2026-12-08, filtering by a tokenized asset's SPV pair name (e.g.
+// "AAPLSPVUSD") returns the SPV pair entry (AltName "AAPLSPVUSD", WSName
+// "AAPLSPV/USD", Base "AAPLSPV") rather than the rebased "x" pair, and passing
+// both names (e.g. "AAPLSPVUSD", "AAPLxUSD") returns both entries.
 func (s *GetTradableAssetPairsService) SetPair(pairs ...string) *GetTradableAssetPairsService {
 	s.params["pair"] = strings.Join(pairs, ",")
 	return s

@@ -71,6 +71,24 @@ func TestMarketData(t *testing.T) {
 			}
 		}
 	}
+	{
+		// Filtering by SPV + rebased x names returns both entries separately (2026-12-08).
+		params := map[string]string{"aclass": "tokenized_asset", "asset": "AAPLSPV,AAPLx"}
+		raw := apitest.FetchRawGet(t, c, ctx, "/0/public/Assets", params)
+		resp, err := c.NewGetAssetInfoService().SetAssetClass("tokenized_asset").SetAsset("AAPLSPV", "AAPLx").Do(ctx)
+		if err != nil {
+			t.Fatalf("Assets(AAPLSPV,AAPLx): %v", err)
+		}
+		apitest.AssertCovers(t, "Assets(AAPLSPV,AAPLx)", raw, resp)
+		spv, ok := resp["AAPLSPV"]
+		if !ok || spv.AltName != "AAPLSPV" || !spv.TokenMultiplier.IsZero() {
+			t.Errorf("Assets AAPLSPV = %+v (ok=%v), want altname=AAPLSPV and zero token_multiplier", spv, ok)
+		}
+		x, ok := resp["AAPLx"]
+		if !ok || x.AltName != "AAPLx" || x.TokenMultiplier.IsZero() {
+			t.Errorf("Assets AAPLx = %+v (ok=%v), want altname=AAPLx and non-zero token_multiplier", x, ok)
+		}
+	}
 
 	// 4. Get Tradable Asset Pairs (all pairs, to surface optional fields).
 	{
@@ -101,6 +119,24 @@ func TestMarketData(t *testing.T) {
 				t.Errorf("AssetPairs(include_spv=false) unexpectedly returned SPV pair %q (base=%q)", k, p.Base)
 				break
 			}
+		}
+	}
+	{
+		// Filtering by SPV + rebased x pair names returns both entries separately (2026-12-08).
+		params := map[string]string{"aclass_base": "tokenized_asset", "pair": "AAPLSPVUSD,AAPLxUSD"}
+		raw := apitest.FetchRawGet(t, c, ctx, "/0/public/AssetPairs", params)
+		resp, err := c.NewGetTradableAssetPairsService().SetAssetClassBase("tokenized_asset").SetPair("AAPLSPVUSD", "AAPLxUSD").Do(ctx)
+		if err != nil {
+			t.Fatalf("AssetPairs(AAPLSPVUSD,AAPLxUSD): %v", err)
+		}
+		apitest.AssertCovers(t, "AssetPairs(AAPLSPVUSD,AAPLxUSD)", raw, resp)
+		spv, ok := resp["AAPLSPVUSD"]
+		if !ok || spv.AltName != "AAPLSPVUSD" || spv.WSName != "AAPLSPV/USD" || spv.Base != "AAPLSPV" {
+			t.Errorf("AssetPairs AAPLSPVUSD = %+v (ok=%v), want SPV names", spv, ok)
+		}
+		x, ok := resp["AAPLxUSD"]
+		if !ok || x.AltName != "AAPLxUSD" || x.WSName != "AAPLx/USD" || x.Base != "AAPLx" {
+			t.Errorf("AssetPairs AAPLxUSD = %+v (ok=%v), want x names", x, ok)
 		}
 	}
 
