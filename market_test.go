@@ -274,6 +274,13 @@ func TestMarketData(t *testing.T) {
 		if first.ProductType == "future" && (first.Future == nil || first.Future.ContractSize.IsZero() || first.Future.TickSize.IsZero()) {
 			t.Errorf("InstrumentDefinition future block missing/zero: %+v", first.Future)
 		}
+		if first.Future != nil && !first.Future.MinimumTradableContracts.IsZero() && !first.Future.MinimumTradableShares.IsZero() {
+			want := first.Future.MinimumTradableContracts.Mul(first.Future.ContractSize)
+			if !first.Future.MinimumTradableShares.Equal(want) {
+				t.Errorf("InstrumentDefinition minimum_tradable_shares = %s, want %s (%s * %s)",
+					first.Future.MinimumTradableShares, want, first.Future.MinimumTradableContracts, first.Future.ContractSize)
+			}
+		}
 
 		// Cursor pagination: fetch two small pages and verify they don't overlap.
 		pagedRaw := apitest.FetchRawPutJSON(t, c, ctx, "/0/public/InstrumentDefinitions", map[string]any{"limit": 2})

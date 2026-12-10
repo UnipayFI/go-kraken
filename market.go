@@ -946,14 +946,15 @@ type InstrumentTradingParameters struct {
 
 // FutureInstrumentDefinition holds the contract terms of a future instrument.
 type FutureInstrumentDefinition struct {
-	MaturityType        string           `json:"maturity_type"`         // expiry cycle, e.g. "perpetual" (extensible)
-	ContractSize        decimal.Decimal  `json:"contract_size"`         // quantity of the underlying asset one contract represents
-	UnderlyingAsset     *InstrumentAsset `json:"underlying_asset"`      // underlying asset tracked by the contract (may be absent)
-	TickSize            decimal.Decimal  `json:"tick_size"`             // minimum price increment
-	QuantityIncrement   decimal.Decimal  `json:"quantity_increment"`    // smallest valid order quantity step
-	MinimumTradableUnit decimal.Decimal  `json:"minimum_tradable_unit"` // minimum order size in contracts
-	MaximumOrderVolume  decimal.Decimal  `json:"maximum_order_volume"`  // largest quantity allowed in a single order (zero when unlimited)
-	MinimumPrice        decimal.Decimal  `json:"minimum_price"`         // lowest allowed order price (zero when unlimited)
-	MaximumPrice        decimal.Decimal  `json:"maximum_price"`         // highest allowed order price (zero when unlimited)
-	PriceVariation      decimal.Decimal  `json:"price_variation"`       // price band half-width as an absolute price offset (zero when price banding is disabled)
+	MaturityType             string           `json:"maturity_type"`              // expiry cycle, e.g. "perpetual" (extensible)
+	ContractSize             decimal.Decimal  `json:"contract_size"`              // quantity of the underlying asset one contract represents
+	MinimumTradableContracts decimal.Decimal  `json:"minimum_tradable_contracts"` // size of one Min Tradable Contract in contracts (FIX OrderQty unit, not minimum order size; optional)
+	UnderlyingAsset          *InstrumentAsset `json:"underlying_asset"`           // underlying asset tracked by the contract (may be absent)
+	TickSize                 decimal.Decimal  `json:"tick_size"`                  // minimum price increment
+	QuantityIncrement        decimal.Decimal  `json:"quantity_increment"`         // smallest valid order quantity step
+	MaximumOrderVolume       decimal.Decimal  `json:"maximum_order_volume"`       // largest quantity allowed in a single order (zero when unlimited)
+	MinimumPrice             decimal.Decimal  `json:"minimum_price"`              // lowest allowed order price (zero when unlimited)
+	MaximumPrice             decimal.Decimal  `json:"maximum_price"`              // highest allowed order price (zero when unlimited)
+	PriceVariation           decimal.Decimal  `json:"price_variation"`            // price band half-width as an absolute price offset (zero when price banding is disabled)
+	MinimumTradableShares    decimal.Decimal  `json:"minimum_tradable_shares"`    // size of one Min Tradable Contract in underlying units/shares (= MinimumTradableContracts * ContractSize; optional)
 }
