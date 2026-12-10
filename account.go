@@ -2,6 +2,7 @@ package kraken
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -220,16 +221,18 @@ type PageCursor struct {
 
 // LedgerEntry is one ledger record.
 type LedgerEntry struct {
-	RefID       string          `json:"refid"`            // reference id
-	Time        time.Time       `json:"time,format:unix"` // time of ledger entry
-	Type        string          `json:"type"`             // deposit, withdrawal, trade, margin, rollover, ...
-	SubType     string          `json:"subtype"`          // additional info on the type
-	AssetClass  string          `json:"aclass"`           // asset class
-	Asset       string          `json:"asset"`            // asset
-	Amount      decimal.Decimal `json:"amount"`           // transaction amount (signed)
-	Fee         decimal.Decimal `json:"fee"`              // transaction fee
-	Balance     decimal.Decimal `json:"balance"`          // resulting balance
-	AmountToken decimal.Decimal `json:"amount_token"`     // amount in the token's raw base units (QueryLedgers, tokenized assets only)
+	RefID        string          `json:"refid"`            // reference id
+	Time         time.Time       `json:"time,format:unix"` // time of ledger entry
+	Type         string          `json:"type"`             // deposit, withdrawal, trade, margin, rollover, ...
+	SubType      string          `json:"subtype"`          // additional info on the type
+	AssetClass   string          `json:"aclass"`           // asset class
+	Asset        string          `json:"asset"`            // asset
+	Amount       decimal.Decimal `json:"amount"`           // transaction amount (signed)
+	Fee          decimal.Decimal `json:"fee"`              // transaction fee
+	Balance      decimal.Decimal `json:"balance"`          // resulting balance
+	AmountToken  decimal.Decimal `json:"amount_token"`     // amount in the token's raw base units (QueryLedgers, tokenized assets only)
+	QuotedAmount decimal.Decimal `json:"quoted_amount"`    // amount in the request's quote asset at the entry's time (Ledgers with SetQuote; omitted when no rate exists)
+	QuotedFee    decimal.Decimal `json:"quoted_fee"`       // fee in the request's quote asset at the entry's time (Ledgers with SetQuote; omitted when no rate exists)
 }
 
 // ===========================================================================
@@ -835,14 +838,38 @@ type ConsolidatedPosition struct {
 // 11. Get Ledgers Info -- POST /0/private/Ledgers
 // ===========================================================================
 
+// LedgerRefType identifies the kind of reference ID in a LedgerRefID filter.
+type LedgerRefType string
+
+const (
+	LedgerRefTypeTrade    LedgerRefType = "trade"    // public trade ID (spot T, equity ET, FCM FT, external XT)
+	LedgerRefTypeFlexline LedgerRefType = "flexline" // flexline loan ID (FLE)
+)
+
+// LedgerRefID filters GetLedgersService to entries booked for one trade or
+// flexline ID.
+type LedgerRefID struct {
+	Type LedgerRefType `json:"type"` // trade | flexline
+	ID   string        `json:"id"`   // public refid as returned in LedgerEntry.RefID
+}
+
+// LedgerQuote asks GetLedgersService to value each entry's amount and fee in
+// Asset (returned as LedgerEntry.QuotedAmount and LedgerEntry.QuotedFee). Only
+// the "currency" asset class is supported.
+type LedgerQuote struct {
+	Asset      string `json:"asset"`  // asset name, e.g. "USD"
+	AssetClass string `json:"aclass"` // asset class; only "currency" is supported (defaults to "currency" when empty)
+}
+
 // GetLedgersService returns the account's ledger entries with pagination.
 type GetLedgersService struct {
 	c      *Client
 	params map[string]string
+	body   map[string]any
 }
 
 func (c *Client) NewGetLedgersService() *GetLedgersService {
-	return &GetLedgersService{c: c, params: map[string]string{}}
+	return &GetLedgersService{c: c, params: map[string]string{}, body: map[string]any{}}
 }
 
 // SetAccountID selects the wallet account to read ledgers from by its public id
@@ -850,21 +877,37 @@ func (c *Client) NewGetLedgersService() *GetLedgersService {
 // wallet.
 func (s *GetLedgersService) SetAccountID(accountID string) *GetLedgersService {
 	s.params["account_id"] = accountID
+	if accountID != "" {
+		s.body["account_id"] = accountID
+	} else {
+		delete(s.body, "account_id")
+	}
 	return s
 }
 
 // SetAsset filters by asset(s) (comma-separated, default all).
 func (s *GetLedgersService) SetAsset(assets ...string) *GetLedgersService {
-	s.params["asset"] = strings.Join(assets, ",")
+	joined := strings.Join(assets, ",")
+	s.params["asset"] = joined
+	if joined != "" {
+		s.body["asset"] = joined
+	} else {
+		delete(s.body, "asset")
+	}
 	return s
 }
 
 // SetAssetClass filters by asset class (default currency).
 //
 // DEPRECATED since 2026-09-30: Kraken now wants the list-of-{asset, aclass}
-// form of asset instead, which needs a JSON request body this SDK does not send.
+// form of asset instead.
 func (s *GetLedgersService) SetAssetClass(aclass string) *GetLedgersService {
 	s.params["aclass"] = aclass
+	if aclass != "" {
+		s.body["aclass"] = aclass
+	} else {
+		delete(s.body, "aclass")
+	}
 	return s
 }
 
@@ -872,18 +915,33 @@ func (s *GetLedgersService) SetAssetClass(aclass string) *GetLedgersService {
 // margin, rollover, credit, transfer, settled, staking, sale, ...).
 func (s *GetLedgersService) SetType(ledgerType string) *GetLedgersService {
 	s.params["type"] = ledgerType
+	if ledgerType != "" {
+		s.body["type"] = ledgerType
+	} else {
+		delete(s.body, "type")
+	}
 	return s
 }
 
 // SetStart sets the starting unix timestamp or ledger id (exclusive).
 func (s *GetLedgersService) SetStart(start string) *GetLedgersService {
 	s.params["start"] = start
+	if start != "" {
+		s.body["start"] = ledgerBoundValue(start)
+	} else {
+		delete(s.body, "start")
+	}
 	return s
 }
 
 // SetEnd sets the ending unix timestamp or ledger id (inclusive).
 func (s *GetLedgersService) SetEnd(end string) *GetLedgersService {
 	s.params["end"] = end
+	if end != "" {
+		s.body["end"] = ledgerBoundValue(end)
+	} else {
+		delete(s.body, "end")
+	}
 	return s
 }
 
@@ -893,6 +951,7 @@ func (s *GetLedgersService) SetEnd(end string) *GetLedgersService {
 // must be absent or 0 with with_cursor).
 func (s *GetLedgersService) SetOffset(ofs int) *GetLedgersService {
 	s.params["ofs"] = formatInt(ofs)
+	s.body["ofs"] = ofs
 	return s
 }
 
@@ -903,6 +962,7 @@ func (s *GetLedgersService) SetOffset(ofs int) *GetLedgersService {
 // without_count no longer makes requests faster.
 func (s *GetLedgersService) SetWithoutCount(withoutCount bool) *GetLedgersService {
 	s.params["without_count"] = formatBool(withoutCount)
+	s.body["without_count"] = withoutCount
 	return s
 }
 
@@ -911,6 +971,7 @@ func (s *GetLedgersService) SetWithoutCount(withoutCount bool) *GetLedgersServic
 // Cursor.Next is set while more remain.
 func (s *GetLedgersService) SetWithCursor(withCursor bool) *GetLedgersService {
 	s.params["with_cursor"] = formatBool(withCursor)
+	s.body["with_cursor"] = withCursor
 	return s
 }
 
@@ -918,10 +979,60 @@ func (s *GetLedgersService) SetWithCursor(withCursor bool) *GetLedgersService {
 // SetWithCursor(true)).
 func (s *GetLedgersService) SetCursor(cursor string) *GetLedgersService {
 	s.params["cursor"] = cursor
+	if cursor != "" {
+		s.body["cursor"] = cursor
+	} else {
+		delete(s.body, "cursor")
+	}
 	return s
 }
 
+// SetRefIDs filters results to entries booked for up to 10 trade or flexline
+// reference IDs. An empty slice clears the filter. Works with both with_cursor
+// and ofs pagination; more than 10 IDs or an ID that does not match its type
+// returns EGeneral:Invalid arguments.
+func (s *GetLedgersService) SetRefIDs(refids ...LedgerRefID) *GetLedgersService {
+	if len(refids) == 0 {
+		delete(s.body, "refids")
+		return s
+	}
+	s.body["refids"] = refids
+	return s
+}
+
+// SetQuote asks Kraken to value each entry's amount and fee in the given asset
+// at the entry's time (returned in LedgerEntry.QuotedAmount and
+// LedgerEntry.QuotedFee; omitted when no rate exists). AssetClass defaults to
+// "currency" (the only supported class) when empty.
+func (s *GetLedgersService) SetQuote(quote LedgerQuote) *GetLedgersService {
+	if quote.Asset == "" {
+		delete(s.body, "quote")
+		return s
+	}
+	if quote.AssetClass == "" {
+		quote.AssetClass = "currency"
+	}
+	s.body["quote"] = quote
+	return s
+}
+
+func (s *GetLedgersService) needsJSON() bool {
+	_, hasRefIDs := s.body["refids"]
+	_, hasQuote := s.body["quote"]
+	return hasRefIDs || hasQuote
+}
+
+func ledgerBoundValue(v string) any {
+	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+		return n
+	}
+	return v
+}
+
 func (s *GetLedgersService) Do(ctx context.Context) (*LedgersResult, error) {
+	if s.needsJSON() {
+		return request.Do[LedgersResult](request.PostJSON(ctx, s.c, "/0/private/Ledgers", s.body).WithSign())
+	}
 	return request.Do[LedgersResult](request.Post(ctx, s.c, "/0/private/Ledgers", s.params).WithSign())
 }
 

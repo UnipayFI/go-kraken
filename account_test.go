@@ -338,6 +338,34 @@ func TestAccountData(t *testing.T) {
 			pace()
 		}
 		t.Logf("Ledgers(cursor): %d entr(ies), next=%q", len(page.Ledger), page.Cursor.Next)
+
+		// Quote valuation + refids filter (2026-12-10, JSON POST).
+		quoteBody := map[string]any{"quote": map[string]any{"asset": "USD", "aclass": "currency"}, "with_cursor": true}
+		raw = apitest.FetchRawPostJSON(t, c, ctx, "/0/private/Ledgers", quoteBody)
+		quoted, err := c.NewGetLedgersService().SetWithCursor(true).SetQuote(LedgerQuote{Asset: "USD"}).Do(ctx)
+		if err != nil {
+			t.Fatalf("Ledgers(quote): %v", err)
+		}
+		apitest.AssertCovers(t, "Ledgers(quote)", raw, quoted)
+		pace()
+
+		if tradeTxID != "" {
+			refBody := map[string]any{
+				"refids": []map[string]any{{"type": "trade", "id": tradeTxID}},
+			}
+			raw = apitest.FetchRawPostJSON(t, c, ctx, "/0/private/Ledgers", refBody)
+			byRef, err := c.NewGetLedgersService().SetRefIDs(LedgerRefID{Type: LedgerRefTypeTrade, ID: tradeTxID}).Do(ctx)
+			if err != nil {
+				t.Fatalf("Ledgers(refids): %v", err)
+			}
+			apitest.AssertCovers(t, "Ledgers(refids)", raw, byRef)
+			for id, entry := range byRef.Ledger {
+				if entry.RefID != tradeTxID {
+					t.Errorf("Ledgers(refids): entry %s has refid %q, want %q", id, entry.RefID, tradeTxID)
+				}
+			}
+			pace()
+		}
 	}
 
 	// 12. Query Ledgers.
