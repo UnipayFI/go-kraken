@@ -19,8 +19,9 @@ type SignFn = func(secret, uriPath, nonce, postData string) (signature string, e
 //	API-Sign = base64( HMAC-SHA512( base64decode(secret), uriPath + SHA256(nonce + postData) ) )
 //
 // where uriPath is the full path (e.g. "/0/private/AddOrder"), postData is the
-// url-encoded POST body (which itself begins with "nonce=..."), and nonce is
-// that same nonce value as a string. For a signed GET (e.g. /affiliate/v1/*)
+// exact POST body sent on the wire (either url-encoded form data containing
+// "nonce=..." or a JSON object containing "nonce"), and nonce is that same
+// nonce value as a string. For a signed GET (e.g. /affiliate/v1/*)
 // uriPath carries the query string ("/affiliate/v1/daily-activity?limit=50")
 // and postData is empty. The secret is the base64 "Private Key"
 // from the Kraken API-management page and is decoded to raw bytes before use as

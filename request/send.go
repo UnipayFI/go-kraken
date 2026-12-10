@@ -170,19 +170,33 @@ func (r *Request) prepare() error {
 		}
 		return nil
 	}
-	if r.hasJSON {
-		return errors.New("signed JSON requests are not supported")
-	}
-
 	apiKey := r.client.GetAPIKey()
 	secret := r.client.GetAPISecret()
 	if apiKey == "" || secret == "" {
 		return errors.New("missing credentials: configure client.WithAuth(apiKey, apiSecret)")
 	}
 
-	nonce := strconv.FormatInt(r.client.Nonce(), 10)
+	nonceVal := r.client.Nonce()
+	nonce := strconv.FormatInt(nonceVal, 10)
 	uriPath, postData := r.path, ""
-	if r.method == http.MethodGet {
+	if r.hasJSON {
+		payload := map[string]any{}
+		switch b := r.jsonBody.(type) {
+		case nil:
+		case map[string]any:
+			for k, v := range b {
+				payload[k] = v
+			}
+		default:
+			return errors.New("signed JSON request body must be a map[string]any")
+		}
+		payload["nonce"] = nonceVal
+		raw, err := common.JSONMarshal(payload)
+		if err != nil {
+			return err
+		}
+		postData = string(raw)
+	} else if r.method == http.MethodGet {
 		if len(r.params) > 0 {
 			uriPath += "?" + r.params.Encode()
 		}
@@ -208,6 +222,11 @@ func (r *Request) prepare() error {
 	r.r.SetHeader("API-Sign", sign)
 	if r.method == http.MethodGet {
 		r.r.SetHeader("API-Nonce", nonce)
+		return nil
+	}
+	if r.hasJSON {
+		r.r.SetHeader("Content-Type", "application/json")
+		r.r.SetBody(postData)
 		return nil
 	}
 	r.r.SetHeader("Content-Type", "application/x-www-form-urlencoded")

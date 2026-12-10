@@ -64,6 +64,17 @@ func Post(ctx context.Context, c Client, path string, params ...map[string]strin
 	return r
 }
 
+// PostJSON builds a POST request with a JSON body (marshaled via
+// common.JSONMarshal with Content-Type: application/json). With WithSign,
+// body must be nil or map[string]any; a shallow copy gets the integer "nonce"
+// injected before marshaling and signing over the exact JSON bytes sent.
+func PostJSON(ctx context.Context, c Client, path string, body any) *Request {
+	r := newRequest(ctx, c, http.MethodPost, path)
+	r.jsonBody = body
+	r.hasJSON = true
+	return r
+}
+
 // PutJSON builds a PUT request with a JSON body (marshaled via
 // common.JSONMarshal with Content-Type: application/json). A nil body is
 // encoded as an empty JSON object "{}".
