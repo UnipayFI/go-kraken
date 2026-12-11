@@ -244,12 +244,35 @@ type PageCursor struct {
 	Next string `json:"next"` // pass to SetCursor; empty when there are no more pages
 }
 
-// LedgerEntry is one ledger record.
+// LedgerEntry is one ledger record returned by Ledgers and QueryLedgers.
+//
+// Type and SubType are open sets of strings (callers should accept values not
+// listed here). Documented Type values include: trade, deposit, withdrawal,
+// transfer, margin, adjustment, rollover, credit, settled, staking, reward,
+// dividend, spend, receive, conversion, nfttrade, nftcreatorfee, nftrebate,
+// marginconversion, reserve, blocktrade, interest, custodytransfer,
+// custodystaking, equityfee, corporateaction, tradecorrection,
+// flexlinetransfer, flexlineinterest, subscription, fcm, krakcard,
+// bundletransfer, hybridearndeposit, hybridearnwithdrawal,
+// externalcustodydelegation, externalcustodysettlement, pay, externalprop,
+// collateralconversion, dextradewithdrawal, dextradedeposit,
+// defiearnborrowwithdrawal, defiearnborrowdeposit, consumerborrowwithdrawal,
+// dualcurrencyinvestment, credittransfer, creditrepayment, creditinterest,
+// consumerpredictionmarkets, and futures wallet derivatives* types.
+//
+// SubType is empty when none applies and otherwise qualifies Type (for example
+// trade: tradespot/tradeequities/tradefcm/tradeexternal; equityfee:
+// regulatoryfee/tradingactivityfee/consolidatedaudittrailfee/
+// americandepositaryreceiptsfee/margininterest/voluntarycorporateactionfee/
+// acatsfee; corporateaction, transfer, staking, adjustment, spend/receive,
+// reward, dividend, custodytransfer, custodystaking, krakcard,
+// flexlinetransfer, flexlineinterest, bundletransfer, pay, externalprop,
+// dualcurrencyinvestment, fcm).
 type LedgerEntry struct {
 	RefID        string          `json:"refid"`            // reference id
 	Time         time.Time       `json:"time,format:unix"` // time of ledger entry
-	Type         string          `json:"type"`             // deposit, withdrawal, trade, margin, rollover, ...
-	SubType      string          `json:"subtype"`          // additional info on the type
+	Type         string          `json:"type"`             // open set: trade, deposit, withdrawal, transfer, margin, equityfee, derivatives*, ...
+	SubType      string          `json:"subtype"`          // open set qualifying Type (empty when none)
 	AssetClass   string          `json:"aclass"`           // asset class
 	Asset        string          `json:"asset"`            // asset
 	Amount       decimal.Decimal `json:"amount"`           // transaction amount (signed)
@@ -936,8 +959,17 @@ func (s *GetLedgersService) SetAssetClass(aclass string) *GetLedgersService {
 	return s
 }
 
-// SetType filters by ledger entry type (all, deposit, withdrawal, trade,
-// margin, rollover, credit, transfer, settled, staking, sale, ...).
+// SetType filters by ledger entry type: "all", a single type, or a
+// comma-delimited list of types (max 1024 chars, e.g. "deposit,withdrawal" or
+// "equityfee"). Accepts every documented LedgerEntry.Type (including
+// equityfee, corporateaction, flexlinetransfer, credittransfer, derivatives*,
+// etc.), plus "earn", "sale", and aliases nft_rebate, margin_conversion,
+// reserved_fee, reservedfee.
+//
+// Notes: "all" cannot be combined with other types; "staking" also returns
+// Earn entries while "earn" returns only Earn entries; "spend" and "receive"
+// are rejected (use "sale", which returns both); any invalid type returns
+// EGeneral:Invalid arguments.
 func (s *GetLedgersService) SetType(ledgerType string) *GetLedgersService {
 	s.params["type"] = ledgerType
 	if ledgerType != "" {
