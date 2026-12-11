@@ -175,10 +175,32 @@ type OrderDescription struct {
 	AssetClass string          `json:"aclass"`    // asset class of the pair
 }
 
+// OrderGroupType identifies the kind of order group an order belongs to.
+type OrderGroupType string
+
+const (
+	OrderGroupTypeOCO     OrderGroupType = "oco"     // one-cancels-other
+	OrderGroupTypeOTO     OrderGroupType = "oto"     // one-triggers-other
+	OrderGroupTypeBracket OrderGroupType = "bracket" // bracket
+	OrderGroupTypeUnknown OrderGroupType = "unknown" // group type not known to this API version
+)
+
+// OrderGroupRole identifies an order's role within its order group.
+type OrderGroupRole string
+
+const (
+	OrderGroupRolePrimary   OrderGroupRole = "primary"
+	OrderGroupRoleSecondary OrderGroupRole = "secondary"
+	OrderGroupRoleChild     OrderGroupRole = "child"
+	OrderGroupRoleTemplate  OrderGroupRole = "template"
+	OrderGroupRoleUnknown   OrderGroupRole = "unknown" // group role not known to this API version
+)
+
 // OrderInfo is the full state of an order, shared by OpenOrders, ClosedOrders
 // and QueryOrders. Optional fields (closetm, reason, margin, trigger,
-// sender_sub_id, trades, displayvol, link_id, reduce_only, strategy_id,
-// strategy_type, ...) appear only in the relevant context.
+// sender_sub_id, trades, displayvol, link_id, reduce_only, group_id,
+// group_type, group_role, strategy_id, strategy_type, ...) appear only in the
+// relevant context.
 type OrderInfo struct {
 	RefID                  string           `json:"refid"`                // referral order tx id that created this order (nullable)
 	UserRef                int64            `json:"userref"`              // optional client identifier (nullable)
@@ -202,13 +224,16 @@ type OrderInfo struct {
 	ExternalOrderID        string           `json:"ext_ord_id"`           // external order id
 	LinkID                 string           `json:"link_id"`              // original order id of an edited order
 	ReduceOnly             bool             `json:"reduce_only"`          // reduce-only order (only present if true)
+	GroupID                string           `json:"group_id"`             // id of the order group (grouped orders only)
+	GroupType              OrderGroupType   `json:"group_type"`           // oco, oto, bracket, unknown (grouped orders only)
+	GroupRole              OrderGroupRole   `json:"group_role"`           // primary, secondary, child, template, unknown (grouped orders only)
 	StrategyID             string           `json:"strategy_id"`          // id of the strategy that placed this order (strategy orders only)
 	StrategyType           StrategyType     `json:"strategy_type"`        // type of the strategy that placed this order, e.g. twap (strategy orders only)
 	Trigger                string           `json:"trigger"`              // price signal for stop/take-profit: last or index
 	Margin                 bool             `json:"margin"`               // whether order is funded on margin
-	Misc                   string           `json:"misc"`                 // comma-delimited misc info (stopped, touched, ...)
+	Misc                   string           `json:"misc"`                 // comma-delimited misc info: stopped, touched, liquidated, creditliquidated, partial, amended
 	SenderSubID            string           `json:"sender_sub_id"`        // underlying sub-account for STP (nullable)
-	OrderFlags             string           `json:"oflags"`               // comma-delimited order flags (post, fcib, fciq, ...)
+	OrderFlags             string           `json:"oflags"`               // comma-delimited order flags: post, fcib, fciq, nompp, viqc, iceberg, triggered_by_automation, instant-settle, ipo
 	TimeInForce            string           `json:"time_in_force"`        // gtc, ioc, gtd, fok
 	Trades                 []string         `json:"trades"`               // related trade ids (if requested and available)
 }

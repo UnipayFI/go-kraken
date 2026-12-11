@@ -616,3 +616,58 @@ func TestOrderInfoStrategyDecode(t *testing.T) {
 		t.Errorf("OpenOrders aclass = %q, want tokenized_asset", got)
 	}
 }
+
+// TestOrderInfoGroupDecode verifies OrderInfo covers group_id, group_type and
+// group_role, as well as the newly documented misc/oflags values (2026-12-10).
+func TestOrderInfoGroupDecode(t *testing.T) {
+	raw := []byte(`{
+		"refid": null,
+		"userref": 0,
+		"status": "open",
+		"opentm": 1733800000.5,
+		"starttm": 0,
+		"expiretm": 0,
+		"descr": {
+			"pair": "XBTUSD",
+			"type": "buy",
+			"ordertype": "limit",
+			"price": "95000.0",
+			"price2": "0",
+			"leverage": "none",
+			"order": "buy 0.01 XBTUSD @ limit 95000.0",
+			"close": ""
+		},
+		"vol": "0.01000000",
+		"vol_exec": "0.00000000",
+		"cost": "0.00000",
+		"fee": "0.00000",
+		"price": "0.0",
+		"stopprice": "0.00000",
+		"limitprice": "0.00000",
+		"misc": "creditliquidated",
+		"oflags": "fciq,iceberg,triggered_by_automation,instant-settle,ipo",
+		"group_id": "OG1234-56789-ABCDEF",
+		"group_type": "bracket",
+		"group_role": "primary"
+	}`)
+	var info OrderInfo
+	if err := common.JSONUnmarshal(raw, &info); err != nil {
+		t.Fatalf("unmarshal grouped OrderInfo: %v", err)
+	}
+	apitest.AssertCovers(t, "OrderInfo(group)", raw, &info)
+	if info.GroupID != "OG1234-56789-ABCDEF" {
+		t.Errorf("GroupID = %q, want OG1234-56789-ABCDEF", info.GroupID)
+	}
+	if info.GroupType != OrderGroupTypeBracket {
+		t.Errorf("GroupType = %q, want %q", info.GroupType, OrderGroupTypeBracket)
+	}
+	if info.GroupRole != OrderGroupRolePrimary {
+		t.Errorf("GroupRole = %q, want %q", info.GroupRole, OrderGroupRolePrimary)
+	}
+	if info.Misc != "creditliquidated" {
+		t.Errorf("Misc = %q, want creditliquidated", info.Misc)
+	}
+	if info.OrderFlags != "fciq,iceberg,triggered_by_automation,instant-settle,ipo" {
+		t.Errorf("OrderFlags = %q", info.OrderFlags)
+	}
+}

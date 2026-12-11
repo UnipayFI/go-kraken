@@ -95,7 +95,10 @@ const (
 	TriggerSignalIndex TriggerSignal = "index"
 )
 
-// Order flags (oflags) — combine as a comma-delimited string.
+// Order flags (oflags) accepted on order-entry requests — combine as a
+// comma-delimited string. OrderInfo.OrderFlags in order responses may
+// additionally report response-only flags (iceberg, triggered_by_automation,
+// instant-settle, ipo).
 const (
 	OrderFlagPost  = "post"  // post-only (limit orders only)
 	OrderFlagFCIB  = "fcib"  // prefer fee in base currency
