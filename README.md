@@ -175,7 +175,7 @@ for structs with `format` tags, and `log/slog`'s JSON handler logs `!ERROR:...` 
 |------|------|-----------|
 | Market data | `market.go` | Time, SystemStatus, Assets, AssetPairs, Ticker, OHLC, Depth (order book), Trades, Spread, GroupedBook, Level3 (authenticated), MaintenanceSchedule, InstrumentDefinitions |
 | Account data | `account.go` | Balance, BalanceEx, TradeBalance, Open/Closed/Query Orders, OrderAmends, Trades History, Query Trades, Open Positions, Ledgers, Query Ledgers, Trade Volume, export reports (Add/Status/Retrieve/Remove), CreditLines, GetApiKeyInfo, ListWalletAccounts |
-| Trading | `trade.go` | AddOrder, AddOrderBatch, AmendOrder, EditOrder, CancelOrder, CancelAll, CancelAllOrdersAfter, CancelOrderBatch |
+| Trading | `trade.go` | AddOrder, AddOrderBatch, AddGroup, AmendOrder, EditOrder, CancelOrder, CancelGroup, CancelAll, CancelAllOrdersAfter, CancelOrderBatch |
 | Algo trading | `algo.go` | AddStrategy, CancelStrategy, Open/Query/Closed Strategies (TWAP) |
 | Funding | `funding.go` | Deposit Methods/Addresses/Status, Withdraw Methods/Addresses/Info, Withdraw, Withdraw Status/Cancel, WalletTransfer |
 | Subaccounts | `subaccount.go` | CreateSubaccount, AccountTransfer (institutional) |
@@ -192,7 +192,7 @@ for structs with `format` tags, and `log/slog`'s JSON handler logs `!ERROR:...` 
 | Entry | `ws.go` | `NewWebSocketClient`, `WsPush`, `SubscribeRaw` |
 | Public channels | `ws_public.go` | ticker, book, ohlc, trade, instrument |
 | Private channels | `ws_private.go` | executions, balances, level3 |
-| Order entry | `ws_trade.go` | add/amend/edit/cancel order, cancel-all, cancel-all-after, batch add/cancel |
+| Order entry | `ws_trade.go` | add/amend/edit/cancel order, add/cancel group, cancel-all, cancel-all-after, batch add/cancel |
 
 **Core**
 
