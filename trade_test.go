@@ -2,11 +2,18 @@ package kraken
 
 import (
 	"context"
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/UnipayFI/go-kraken/client"
+	"github.com/UnipayFI/go-kraken/common"
 	"github.com/UnipayFI/go-kraken/internal/apitest"
+	"github.com/UnipayFI/go-kraken/request"
 	"github.com/shopspring/decimal"
 )
 
@@ -307,4 +314,155 @@ func verifyTradeFields(t *testing.T, c *Client, ctx context.Context, vol decimal
 func signedRaw(t *testing.T, c *Client, ctx context.Context, path string, params map[string]string) []byte {
 	t.Helper()
 	return apitest.FetchRawPost(t, c, ctx, path, params)
+}
+
+// TestAddCancelGroupJSONRequest verifies AddGroup and CancelGroup JSON request
+// encoding, HMAC signing, and response coverage offline.
+func TestAddCancelGroupJSONRequest(t *testing.T) {
+	secret := base64.StdEncoding.EncodeToString([]byte("test-secret-bytes"))
+	const fixedNonce int64 = 1726839037755
+
+	addRaw := []byte(`{"group_id":"GA5JGQ-SBMRC-SCJ7J7","order_ids":["OZZW55-G2AYA-OXXN2K","OMATTZ-YLDI4-OSENIC","O6ELOG-74FY3-BIPGRN"]}`)
+	cancelRaw := []byte(`{"order_ids":["OZZW55-G2AYA-OXXN2K","OMATTZ-YLDI4-OSENIC","O6ELOG-74FY3-BIPGRN"]}`)
+
+	var gotPath, gotContentType, gotKey, gotSign string
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotContentType = r.Header.Get("Content-Type")
+		gotKey = r.Header.Get("API-Key")
+		gotSign = r.Header.Get("API-Sign")
+		gotBody, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/0/private/AddGroup":
+			w.Write([]byte(`{"error":[],"result":` + string(addRaw) + `}`))
+		case "/0/private/CancelGroup":
+			w.Write([]byte(`{"error":[],"result":` + string(cancelRaw) + `}`))
+		default:
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(
+		client.WithAuth("k-test", secret),
+		client.WithBaseURL(srv.URL),
+		client.WithNonce(func() int64 { return fixedNonce }),
+	)
+	ctx := context.Background()
+
+	// 1. Bracket AddGroup with primary_order + 2 orders + deadline.
+	addRes, err := c.NewAddGroupService(OrderGroupTypeBracket).
+		SetPrimaryOrder(GroupOrder{
+			Pair:          "XBTUSD",
+			OrderType:     OrderTypeLimit,
+			Side:          OrderSideBuy,
+			Volume:        decimal.RequireFromString("1"),
+			Price:         decimal.RequireFromString("50000"),
+			OrderFlags:    OrderFlagPost,
+			ClientOrderID: "grp-entry-1",
+		}).
+		AddOrder(GroupOrder{
+			Pair:          "XBTUSD",
+			OrderType:     OrderTypeTakeProfit,
+			Side:          OrderSideSell,
+			Volume:        decimal.RequireFromString("1"),
+			Price:         decimal.RequireFromString("55000"),
+			Trigger:       TriggerSignalIndex,
+			ClientOrderID: "grp-tp-1",
+		}).
+		AddOrder(GroupOrder{
+			Pair:          "XBTUSD",
+			OrderType:     OrderTypeTrailingStop,
+			Side:          OrderSideSell,
+			Volume:        decimal.RequireFromString("1"),
+			PriceExpr:     "+5%",
+			ReduceOnly:    true,
+			ClientOrderID: "grp-sl-1",
+		}).
+		SetDeadline("2026-12-17T12:00:30Z").
+		Do(ctx)
+	if err != nil {
+		t.Fatalf("AddGroup(bracket): %v", err)
+	}
+	if gotPath != "/0/private/AddGroup" || gotContentType != "application/json" || gotKey != "k-test" {
+		t.Fatalf("unexpected request metadata: path=%q ct=%q key=%q", gotPath, gotContentType, gotKey)
+	}
+	wantSign, err := request.HMACSign(secret, "/0/private/AddGroup", "1726839037755", string(gotBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSign != wantSign {
+		t.Errorf("AddGroup API-Sign = %q, want %q", gotSign, wantSign)
+	}
+
+	var sent map[string]any
+	if err := common.JSONUnmarshal(gotBody, &sent); err != nil {
+		t.Fatalf("unmarshal AddGroup body: %v", err)
+	}
+	if sent["group_type"] != "bracket" || sent["deadline"] != "2026-12-17T12:00:30Z" {
+		t.Errorf("unexpected top-level fields: %#v", sent)
+	}
+	prim, _ := sent["primary_order"].(map[string]any)
+	if prim["pair"] != "XBTUSD" || prim["price"] != "50000" || prim["oflags"] != "post" || prim["cl_ord_id"] != "grp-entry-1" {
+		t.Errorf("unexpected primary_order: %#v", prim)
+	}
+	orders, _ := sent["orders"].([]any)
+	if len(orders) != 2 {
+		t.Fatalf("orders len = %d, want 2", len(orders))
+	}
+	leg1, _ := orders[1].(map[string]any)
+	if leg1["price"] != "+5%" || leg1["reduce_only"] != true || leg1["cl_ord_id"] != "grp-sl-1" {
+		t.Errorf("unexpected second leg: %#v", leg1)
+	}
+	apitest.AssertCovers(t, "AddGroup", addRaw, addRes)
+	if addRes.GroupID != "GA5JGQ-SBMRC-SCJ7J7" || len(addRes.OrderIDs) != 3 {
+		t.Errorf("unexpected AddGroupResult: %+v", addRes)
+	}
+
+	// 2. OCO AddGroup omits primary_order.
+	_, err = c.NewAddGroupService(OrderGroupTypeOCO).
+		SetOrders(
+			GroupOrder{Pair: "SOLUSD", OrderType: OrderTypeLimit, Side: OrderSideSell, Volume: decimal.RequireFromString("100"), Price: decimal.RequireFromString("150")},
+			GroupOrder{Pair: "SOLUSD", OrderType: OrderTypeStopLoss, Side: OrderSideSell, Volume: decimal.RequireFromString("100"), Price: decimal.RequireFromString("118")},
+		).
+		Do(ctx)
+	if err != nil {
+		t.Fatalf("AddGroup(oco): %v", err)
+	}
+	sent = nil
+	if err := common.JSONUnmarshal(gotBody, &sent); err != nil {
+		t.Fatalf("unmarshal OCO body: %v", err)
+	}
+	if _, hasPrimary := sent["primary_order"]; hasPrimary {
+		t.Errorf("OCO request should not contain primary_order: %#v", sent)
+	}
+
+	// 3. CancelGroup sends JSON body with group_id and decodes cancelled order_ids.
+	cancelRes, err := c.NewCancelGroupService("GA5JGQ-SBMRC-SCJ7J7").Do(ctx)
+	if err != nil {
+		t.Fatalf("CancelGroup: %v", err)
+	}
+	if gotPath != "/0/private/CancelGroup" || gotContentType != "application/json" {
+		t.Fatalf("unexpected CancelGroup metadata: path=%q ct=%q", gotPath, gotContentType)
+	}
+	wantSign, err = request.HMACSign(secret, "/0/private/CancelGroup", "1726839037755", string(gotBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSign != wantSign {
+		t.Errorf("CancelGroup API-Sign = %q, want %q", gotSign, wantSign)
+	}
+	sent = nil
+	if err := common.JSONUnmarshal(gotBody, &sent); err != nil {
+		t.Fatalf("unmarshal CancelGroup body: %v", err)
+	}
+	if sent["group_id"] != "GA5JGQ-SBMRC-SCJ7J7" {
+		t.Errorf("CancelGroup group_id = %#v, want GA5JGQ-SBMRC-SCJ7J7", sent["group_id"])
+	}
+	apitest.AssertCovers(t, "CancelGroup", cancelRaw, cancelRes)
+	if len(cancelRes.OrderIDs) != 3 {
+		t.Errorf("CancelGroup order_ids len = %d, want 3", len(cancelRes.OrderIDs))
+	}
 }

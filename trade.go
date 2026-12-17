@@ -116,8 +116,10 @@ func (s *AddOrderService) SetExpireTime(expireTime string) *AddOrderService {
 	return s
 }
 
-// SetCloseOrder attaches a conditional close order. Pass a zero price2 to omit
-// the secondary price.
+// SetCloseOrder attaches a single conditional close order (one take-profit or
+// one stop-loss, never both). To attach both a take-profit and a stop-loss,
+// use a bracket group via NewAddGroupService. Pass a zero price2 to omit the
+// secondary price.
 func (s *AddOrderService) SetCloseOrder(orderType OrderType, price, price2 decimal.Decimal) *AddOrderService {
 	s.params["close[ordertype]"] = string(orderType)
 	if !price.IsZero() {
@@ -224,6 +226,8 @@ func (o BatchOrder) toParams(prefix string, dst map[string]string) {
 }
 
 // AddOrderBatchService places 2-15 orders for a single pair in one request.
+// Note: close[ordertype] attaches a single take-profit or stop-loss only, never
+// both; to attach both, use a bracket group via NewAddGroupService.
 type AddOrderBatchService struct {
 	c        *Client
 	pair     string
@@ -556,4 +560,183 @@ func (s *CancelOrderBatchService) Do(ctx context.Context) (*CancelOrderBatchResu
 // CancelOrderBatchResult is the CancelOrderBatch response.
 type CancelOrderBatchResult struct {
 	Count int `json:"count"` // number of orders cancelled
+}
+
+// ===========================================================================
+// 9. Add Group -- POST /0/private/AddGroup
+// ===========================================================================
+
+// GroupOrder is one leg of an AddGroup request (either the primary_order or an
+// entry in orders). Zero-valued optional fields are omitted from the request.
+//
+// Parameters that must match across every order in the group: Pair, Volume, the
+// funding mode (either all orders set Leverage or none do), and ExpireTime on
+// every order using TimeInForceGTD.
+//
+// Not supported inside a group: userref (use ClientOrderID instead, unique per
+// order in the group), starttm, conditional close orders, OrderFlagVIQC,
+// OrderFlagNOMPP, OrderTypeSettlePosition, TimeInForceIOC, and stptype values
+// other than the default cancel-newest.
+type GroupOrder struct {
+	Pair          string          // required: asset pair id or altname (must match across the group)
+	AssetClass    string          // required for non-crypto pairs, e.g. "tokenized_asset" for xStocks
+	OrderType     OrderType       // required: execution model (no settle-position; no market/iceberg in orders)
+	Side          OrderSide       // required: buy or sell
+	Volume        decimal.Decimal // required: base-currency quantity (must match across the group)
+	Price         decimal.Decimal // limit/trigger price (omitted if zero; ignored when PriceExpr is set)
+	PriceExpr     string          // relative price expression (e.g. "+5%", "-50") for trailing-stop / trailing-stop-limit
+	Price2        decimal.Decimal // secondary limit price (omitted if zero; ignored when Price2Expr is set)
+	Price2Expr    string          // relative secondary price expression for trailing-stop-limit
+	Trigger       TriggerSignal   // trigger price signal: last (default) or index
+	DisplayVolume decimal.Decimal // iceberg display quantity, primary_order only (omitted if zero)
+	ClientOrderID string          // optional client order id (unique across orders in the group)
+	Leverage      string          // leverage amount (funding mode must match across the group)
+	ReduceOnly    bool            // reduce-only (margin)
+	OrderFlags    string          // comma-delimited order flags: post (primary_order limit only), fcib, fciq
+	TimeInForce   TimeInForce     // GTC (default), GTD, or FOK (limit only); IOC is not supported
+	ExpireTime    string          // GTD expiry time (must match across all GTD orders in the group)
+}
+
+func (o GroupOrder) toParams() map[string]any {
+	p := map[string]any{
+		"pair":      o.Pair,
+		"type":      string(o.Side),
+		"ordertype": string(o.OrderType),
+		"volume":    o.Volume.String(),
+	}
+	if o.AssetClass != "" {
+		p["asset_class"] = o.AssetClass
+	}
+	if o.PriceExpr != "" {
+		p["price"] = o.PriceExpr
+	} else if !o.Price.IsZero() {
+		p["price"] = o.Price.String()
+	}
+	if o.Price2Expr != "" {
+		p["price2"] = o.Price2Expr
+	} else if !o.Price2.IsZero() {
+		p["price2"] = o.Price2.String()
+	}
+	if o.Trigger != "" {
+		p["trigger"] = string(o.Trigger)
+	}
+	if !o.DisplayVolume.IsZero() {
+		p["displayvol"] = o.DisplayVolume.String()
+	}
+	if o.ClientOrderID != "" {
+		p["cl_ord_id"] = o.ClientOrderID
+	}
+	if o.Leverage != "" {
+		p["leverage"] = o.Leverage
+	}
+	if o.ReduceOnly {
+		p["reduce_only"] = true
+	}
+	if o.OrderFlags != "" {
+		p["oflags"] = o.OrderFlags
+	}
+	if o.TimeInForce != "" {
+		p["timeinforce"] = string(o.TimeInForce)
+	}
+	if o.ExpireTime != "" {
+		p["expiretm"] = o.ExpireTime
+	}
+	return p
+}
+
+// AddGroupService places a group of related orders (oco, oto, or bracket) in a
+// single request. All orders in the group are validated together: if any fails
+// validation, the entire group is rejected and no orders are placed.
+type AddGroupService struct {
+	c            *Client
+	groupType    OrderGroupType
+	primaryOrder *GroupOrder
+	orders       []GroupOrder
+	deadline     string
+}
+
+// NewAddGroupService starts an order-group request for the given strategy
+// (OrderGroupTypeOCO, OrderGroupTypeOTO, or OrderGroupTypeBracket).
+func (c *Client) NewAddGroupService(groupType OrderGroupType) *AddGroupService {
+	return &AddGroupService{c: c, groupType: groupType}
+}
+
+// SetPrimaryOrder sets the entry order for oto and bracket groups. Not accepted
+// for oco groups, where both orders are live immediately.
+func (s *AddGroupService) SetPrimaryOrder(order GroupOrder) *AddGroupService {
+	o := order
+	s.primaryOrder = &o
+	return s
+}
+
+// AddOrder appends an order to the group's orders array (2 for oco, 1 for oto,
+// 2 for bracket).
+func (s *AddGroupService) AddOrder(order GroupOrder) *AddGroupService {
+	s.orders = append(s.orders, order)
+	return s
+}
+
+// SetOrders replaces the group's orders array with the given orders.
+func (s *AddGroupService) SetOrders(orders ...GroupOrder) *AddGroupService {
+	s.orders = append([]GroupOrder(nil), orders...)
+	return s
+}
+
+// SetDeadline sets an RFC3339 rejection deadline (now + 2..60s) applied to the
+// whole group.
+func (s *AddGroupService) SetDeadline(deadline string) *AddGroupService {
+	s.deadline = deadline
+	return s
+}
+
+func (s *AddGroupService) Do(ctx context.Context) (*AddGroupResult, error) {
+	orders := make([]map[string]any, 0, len(s.orders))
+	for _, o := range s.orders {
+		orders = append(orders, o.toParams())
+	}
+	body := map[string]any{
+		"group_type": string(s.groupType),
+		"orders":     orders,
+	}
+	if s.primaryOrder != nil {
+		body["primary_order"] = s.primaryOrder.toParams()
+	}
+	if s.deadline != "" {
+		body["deadline"] = s.deadline
+	}
+	return request.Do[AddGroupResult](request.PostJSON(ctx, s.c, "/0/private/AddGroup", body).WithSign())
+}
+
+// AddGroupResult is the AddGroup response.
+type AddGroupResult struct {
+	GroupID  string   `json:"group_id"`  // unique group identifier generated by Kraken
+	OrderIDs []string `json:"order_ids"` // Kraken order identifiers created in this group (includes templates for oto/bracket)
+}
+
+// ===========================================================================
+// 10. Cancel Group -- POST /0/private/CancelGroup
+// ===========================================================================
+
+// CancelGroupService cancels every order in a group by its Kraken group_id and
+// closes the group. To cancel a single order inside a group, use CancelOrder.
+type CancelGroupService struct {
+	c       *Client
+	groupID string
+}
+
+// NewCancelGroupService cancels the group identified by groupID (returned by
+// AddGroup).
+func (c *Client) NewCancelGroupService(groupID string) *CancelGroupService {
+	return &CancelGroupService{c: c, groupID: groupID}
+}
+
+func (s *CancelGroupService) Do(ctx context.Context) (*CancelGroupResult, error) {
+	body := map[string]any{"group_id": s.groupID}
+	return request.Do[CancelGroupResult](request.PostJSON(ctx, s.c, "/0/private/CancelGroup", body).WithSign())
+}
+
+// CancelGroupResult is the CancelGroup response.
+type CancelGroupResult struct {
+	GroupID  string   `json:"group_id"`  // Kraken group identifier of the cancelled group, when returned
+	OrderIDs []string `json:"order_ids"` // Kraken order identifiers for the orders cancelled in this group
 }
