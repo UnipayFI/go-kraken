@@ -91,6 +91,9 @@ type WsExecution struct {
 	Reason        string           `json:"reason"`                            // status reason
 	CancelReason  string           `json:"cancel_reason"`                     // cancellation reason
 	SenderSubID   string           `json:"sender_sub_id"`                     // STP sub-account id
+	GroupID       string           `json:"group_id"`                          // order group id (grouped orders only)
+	GroupType     OrderGroupType   `json:"group_type"`                        // oco, oto, bracket (grouped orders only)
+	GroupRole     OrderGroupRole   `json:"group_role"`                        // primary, template, secondary, child (grouped orders only)
 	Triggers      *WsExecTriggers  `json:"triggers"`                          // trigger details (conditional orders)
 }
 

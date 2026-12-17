@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/UnipayFI/go-kraken/common"
 	"github.com/UnipayFI/go-kraken/internal/apitest"
 )
 
@@ -97,4 +98,39 @@ func TestWsPrivateChannels(t *testing.T) {
 		defer close(done)
 		awaitNoError(t, "executions", res, 8*time.Second)
 	})
+}
+
+// TestWsExecutionGroupDecode verifies WsExecution decodes and covers group_id,
+// group_type, and group_role fields added to the executions channel (2026-12-17).
+func TestWsExecutionGroupDecode(t *testing.T) {
+	raw := []byte(`{
+		"order_id": "OZZW55-G2AYA-OXXN2K",
+		"cl_ord_id": "ws-tp-1",
+		"exec_type": "new",
+		"order_status": "pending_new",
+		"order_type": "take-profit",
+		"symbol": "BTC/USD",
+		"side": "sell",
+		"time_in_force": "gtc",
+		"order_qty": 1.0,
+		"cum_qty": 0.0,
+		"timestamp": "2026-12-17T14:15:07.205301Z",
+		"group_id": "GA5JGQ-SBMRC-SCJ7J7",
+		"group_type": "bracket",
+		"group_role": "template"
+	}`)
+	var ex WsExecution
+	if err := common.JSONUnmarshal(raw, &ex); err != nil {
+		t.Fatalf("unmarshal WsExecution: %v", err)
+	}
+	apitest.AssertCovers(t, "WsExecution(group)", raw, &ex)
+	if ex.GroupID != "GA5JGQ-SBMRC-SCJ7J7" {
+		t.Errorf("GroupID = %q, want GA5JGQ-SBMRC-SCJ7J7", ex.GroupID)
+	}
+	if ex.GroupType != OrderGroupTypeBracket {
+		t.Errorf("GroupType = %q, want %q", ex.GroupType, OrderGroupTypeBracket)
+	}
+	if ex.GroupRole != OrderGroupRoleTemplate {
+		t.Errorf("GroupRole = %q, want %q", ex.GroupRole, OrderGroupRoleTemplate)
+	}
 }

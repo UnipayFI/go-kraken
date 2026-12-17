@@ -3,6 +3,7 @@ package kraken
 import (
 	"context"
 	"encoding/json/jsontext"
+	"strings"
 	"time"
 
 	"github.com/UnipayFI/go-kraken/request"
@@ -306,4 +307,159 @@ func (t *TradeConn) BatchCancel(ctx context.Context, orderIDs ...string) (*WsTra
 type WsBatchCancelResult struct {
 	Count    int      `json:"count"`    // number cancelled (not always returned)
 	Warnings []string `json:"warnings"` // non-fatal warnings
+}
+
+// ===========================================================================
+// add_group
+// ===========================================================================
+
+// WsOrderTriggers describes trigger price conditions for conditional WebSocket
+// orders.
+type WsOrderTriggers struct {
+	Reference TriggerSignal   // reference price: last (default) or index
+	Price     decimal.Decimal // required: trigger price (or reversion offset for trailing stops)
+	PriceType string          // units: static (default), pct, or quote
+}
+
+func (t *WsOrderTriggers) toParams() map[string]any {
+	p := map[string]any{
+		"price": num(t.Price),
+	}
+	if t.Reference != "" {
+		p["reference"] = string(t.Reference)
+	}
+	if t.PriceType != "" {
+		p["price_type"] = t.PriceType
+	}
+	return p
+}
+
+// WsGroupOrder describes one order leg within a WsAddGroup request (either
+// PrimaryOrder or an element of Orders). Zero-valued optional fields are
+// omitted.
+//
+// Orders in a group accept ClientOrderID (must be unique across the group) and
+// do not support order_userref, per-order conditional close, effective_time,
+// cash_order_qty, no_mpp, IOC time-in-force, or stp_type values other than the
+// default cancel_newest.
+type WsGroupOrder struct {
+	Symbol         string           // required: currency pair, e.g. "BTC/USD" (must match across the group)
+	Side           OrderSide        // required: buy or sell
+	OrderType      OrderType        // required: limit, market, iceberg, stop-loss, ...
+	OrderQty       decimal.Decimal  // required: order quantity in base asset (must match across the group)
+	LimitPrice     decimal.Decimal  // limit price or trailing-stop-limit offset (omitted if zero unless LimitPriceType is set)
+	LimitPriceType string           // static, pct, or quote (trailing-stop-limit only)
+	Triggers       *WsOrderTriggers // trigger parameters (required for triggered order types)
+	TimeInForce    TimeInForce      // gtc (default), gtd, or fok (limit only); ioc is not supported
+	ExpireTime     string           // RFC3339 expiry time for gtd orders (must match across GTD orders in the group)
+	Margin         bool             // fund on margin (must match across the group)
+	PostOnly       bool             // post-only (primary_order with limit price only)
+	ReduceOnly     bool             // reduce-only (margin)
+	DisplayQty     decimal.Decimal  // iceberg display quantity, primary_order only (omitted if zero)
+	FeePreference  string           // "base" or "quote"
+	Deadline       string           // RFC3339 order matching deadline (now + 500ms..60s)
+	SenderSubID    string           // STP sub-account/trader identifier
+	ClientOrderID  string           // optional client order id (unique across orders in the group)
+}
+
+func (o WsGroupOrder) toParams() map[string]any {
+	p := map[string]any{
+		"symbol":     o.Symbol,
+		"side":       string(o.Side),
+		"order_type": string(o.OrderType),
+		"order_qty":  num(o.OrderQty),
+	}
+	if !o.LimitPrice.IsZero() || o.LimitPriceType != "" {
+		p["limit_price"] = num(o.LimitPrice)
+	}
+	if o.LimitPriceType != "" {
+		p["limit_price_type"] = o.LimitPriceType
+	}
+	if o.Triggers != nil {
+		p["triggers"] = o.Triggers.toParams()
+	}
+	if o.TimeInForce != "" {
+		p["time_in_force"] = strings.ToLower(string(o.TimeInForce))
+	}
+	if o.ExpireTime != "" {
+		p["expire_time"] = o.ExpireTime
+	}
+	if o.Margin {
+		p["margin"] = true
+	}
+	if o.PostOnly {
+		p["post_only"] = true
+	}
+	if o.ReduceOnly {
+		p["reduce_only"] = true
+	}
+	if !o.DisplayQty.IsZero() {
+		p["display_qty"] = num(o.DisplayQty)
+	}
+	if o.FeePreference != "" {
+		p["fee_preference"] = o.FeePreference
+	}
+	if o.Deadline != "" {
+		p["deadline"] = o.Deadline
+	}
+	if o.SenderSubID != "" {
+		p["sender_sub_id"] = o.SenderSubID
+	}
+	if o.ClientOrderID != "" {
+		p["cl_ord_id"] = o.ClientOrderID
+	}
+	return p
+}
+
+// WsAddGroup describes a group of related orders (oco, oto, or bracket) placed
+// over WebSocket via add_group.
+type WsAddGroup struct {
+	GroupType    OrderGroupType // required: OrderGroupTypeOCO, OrderGroupTypeOTO, or OrderGroupTypeBracket
+	PrimaryOrder *WsGroupOrder  // required for oto and bracket; must be nil for oco
+	Orders       []WsGroupOrder // required: 2 orders for oco/bracket, 1 order for oto
+}
+
+func (g WsAddGroup) toParams() map[string]any {
+	list := make([]map[string]any, 0, len(g.Orders))
+	for _, o := range g.Orders {
+		list = append(list, o.toParams())
+	}
+	p := map[string]any{
+		"group_type": string(g.GroupType),
+		"orders":     list,
+	}
+	if g.PrimaryOrder != nil {
+		p["primary_order"] = g.PrimaryOrder.toParams()
+	}
+	return p
+}
+
+// AddGroup places a group of related orders (OCO, OTO, or bracket) in one
+// request.
+func (t *TradeConn) AddGroup(ctx context.Context, group WsAddGroup) (*WsTradeResponse[WsAddGroupResult], error) {
+	return request.WsTradeCall[WsAddGroupResult](ctx, t.WsTradeConn, "add_group", group.toParams())
+}
+
+// WsAddGroupResult is the add_group result.
+type WsAddGroupResult struct {
+	GroupID  string   `json:"group_id"`  // unique group identifier generated by Kraken
+	OrderIDs []string `json:"order_ids"` // Kraken order identifiers created in this group (includes templates for oto/bracket)
+	Warnings []string `json:"warnings"`  // non-fatal warnings
+}
+
+// ===========================================================================
+// cancel_group
+// ===========================================================================
+
+// CancelGroup cancels every order in a group by its Kraken group identifier
+// and closes the group.
+func (t *TradeConn) CancelGroup(ctx context.Context, groupID string) (*WsTradeResponse[WsCancelGroupResult], error) {
+	return request.WsTradeCall[WsCancelGroupResult](ctx, t.WsTradeConn, "cancel_group", map[string]any{"group_id": groupID})
+}
+
+// WsCancelGroupResult is the cancel_group result.
+type WsCancelGroupResult struct {
+	GroupID  string   `json:"group_id"`  // Kraken group identifier of the cancelled group
+	OrderIDs []string `json:"order_ids"` // Kraken order identifiers for the orders cancelled in this group
+	Warnings []string `json:"warnings"`  // non-fatal warnings
 }
