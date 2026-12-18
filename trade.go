@@ -117,9 +117,11 @@ func (s *AddOrderService) SetExpireTime(expireTime string) *AddOrderService {
 }
 
 // SetCloseOrder attaches a single conditional close order (one take-profit or
-// one stop-loss, never both). To attach both a take-profit and a stop-loss,
-// use a bracket group via NewAddGroupService. Pass a zero price2 to omit the
-// secondary price.
+// one stop-loss, never both). Pass a zero price2 to omit the secondary price.
+//
+// DEPRECATED: conditional close orders (close[ordertype], close[price],
+// close[price2]) on AddOrder will be decommissioned on 2027-02-01. Use
+// NewAddGroupService instead.
 func (s *AddOrderService) SetCloseOrder(orderType OrderType, price, price2 decimal.Decimal) *AddOrderService {
 	s.params["close[ordertype]"] = string(orderType)
 	if !price.IsZero() {
@@ -226,8 +228,10 @@ func (o BatchOrder) toParams(prefix string, dst map[string]string) {
 }
 
 // AddOrderBatchService places 2-15 orders for a single pair in one request.
-// Note: close[ordertype] attaches a single take-profit or stop-loss only, never
-// both; to attach both, use a bracket group via NewAddGroupService.
+//
+// Note: conditional close orders (close[ordertype], close[price],
+// close[price2]) on AddOrderBatch are deprecated and will be decommissioned on
+// 2027-02-01; use NewAddGroupService instead.
 type AddOrderBatchService struct {
 	c        *Client
 	pair     string
