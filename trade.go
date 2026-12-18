@@ -364,12 +364,18 @@ type AmendOrderResult struct {
 
 // EditOrderService cancel-replaces an existing order with new parameters
 // (yielding a new txid).
+//
+// DEPRECATED: EditOrder will be decommissioned on 2027-02-01; use
+// NewAmendOrderService instead.
 type EditOrderService struct {
 	c      *Client
 	params map[string]string
 }
 
 // NewEditOrderService edits the order txid on pair.
+//
+// DEPRECATED: EditOrder will be decommissioned on 2027-02-01; use
+// NewAmendOrderService instead.
 func (c *Client) NewEditOrderService(pair, txid string) *EditOrderService {
 	return &EditOrderService{c: c, params: map[string]string{
 		"pair": pair,
@@ -436,6 +442,9 @@ func (s *EditOrderService) Do(ctx context.Context) (*EditOrderResult, error) {
 }
 
 // EditOrderResult is the EditOrder response.
+//
+// DEPRECATED: EditOrder will be decommissioned on 2027-02-01; use
+// AmendOrderResult / NewAmendOrderService instead.
 type EditOrderResult struct {
 	Status          string          `json:"status"`           // Ok or Err
 	TxID            string          `json:"txid"`             // new transaction id

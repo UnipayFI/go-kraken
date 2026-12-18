@@ -201,6 +201,9 @@ type WsAmendOrderResult struct {
 // ===========================================================================
 
 // WsEditOrder cancel-replaces an existing order (yielding a new order id).
+//
+// DEPRECATED: edit_order will be decommissioned on 2027-02-01; use
+// WsAmendOrder / TradeConn.AmendOrder instead.
 type WsEditOrder struct {
 	OrderID      string          // required: order to replace
 	Symbol       string          // required: currency pair
@@ -212,6 +215,9 @@ type WsEditOrder struct {
 }
 
 // EditOrder cancel-replaces an existing order with new parameters.
+//
+// DEPRECATED: edit_order will be decommissioned on 2027-02-01; use
+// TradeConn.AmendOrder instead.
 func (t *TradeConn) EditOrder(ctx context.Context, edit WsEditOrder) (*WsTradeResponse[WsEditOrderResult], error) {
 	p := map[string]any{"order_id": edit.OrderID, "symbol": edit.Symbol}
 	if !edit.OrderQty.IsZero() {
@@ -233,6 +239,9 @@ func (t *TradeConn) EditOrder(ctx context.Context, edit WsEditOrder) (*WsTradeRe
 }
 
 // WsEditOrderResult is the edit_order result.
+//
+// DEPRECATED: edit_order will be decommissioned on 2027-02-01; use
+// WsAmendOrderResult / TradeConn.AmendOrder instead.
 type WsEditOrderResult struct {
 	OrderID         string   `json:"order_id"`          // new order id
 	OriginalOrderID string   `json:"original_order_id"` // replaced order id
